@@ -1,7 +1,7 @@
-
 from core.memory import Memory
 from openai import OpenAI
-from config import API_KEY, BASE_URL, MODEL
+from config import API_KEY, BASE_URL, MEMORY_MODEL
+
 import json
 import re
 
@@ -25,7 +25,6 @@ class MemoryManager:
         return re.sub(r"\s+", " ", text.strip().lower())
 
     def extract(self, messages):
-        
         user_messages = [
             message for message in messages
             if message.get("role") == "user"
@@ -35,31 +34,30 @@ class MemoryManager:
             return
 
         response = self.client.chat.completions.create(
-            model=MODEL,
+            model=MEMORY_MODEL,
             messages=[
                 {
                     "role": "system",
                     "content": """
 You are Huss's memory extraction system.
 
-Extract only useful, explicit, long-term information.
+Extract useful, explicit, long-term information.
 
 Allowed categories:
-- preference: persistent user preferences
-- project: important details about ongoing projects
-- decision: decisions the user has made about projects
+- preference
+- project
+- decision
 
 STRICT RULES:
 - Only extract information explicitly stated by the user.
-- Never infer facts.
-- Never invent information.
+- Never infer or invent facts.
 - Never save names, identity claims, age, address,
   school, contact details, or sensitive personal information.
 - Ignore temporary questions and casual conversation.
-- Ignore assistant messages and assistant assumptions.
+- Ignore assistant messages and assumptions.
 - Do not save contradictory or uncertain information.
-- Keep each memory short and specific.
-- Avoid repeating information already present in the conversation.
+- Keep memories short and specific.
+- Avoid duplicates.
 
 Return ONLY valid JSON:
 [
@@ -82,9 +80,9 @@ Return [] if nothing qualifies.
         )
 
         try:
-            content = response.choices[0].message.content
-
-            extracted = json.loads(content)
+            extracted = json.loads(
+                response.choices[0].message.content or "[]"
+            )
 
             if not isinstance(extracted, list):
                 return
@@ -126,8 +124,6 @@ Return [] if nothing qualifies.
 
         except (json.JSONDecodeError, TypeError, AttributeError):
             print("Memory extraction returned invalid data.")
-            return
 
         except Exception as error:
             print("Memory extraction failed:", repr(error))
-            return

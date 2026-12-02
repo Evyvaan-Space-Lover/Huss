@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from core.ai import HussAI
 from core.memory_manager import MemoryManager
+from core.planner import HussPlanner
 
 BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
@@ -16,6 +17,7 @@ app = FastAPI(title="Huss")
 
 ai = HussAI()
 memory_manager = MemoryManager()
+planner = HussPlanner()
 
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
@@ -29,6 +31,10 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage] = Field(min_length=1, max_length=30)
 
 
+class PlanRequest(BaseModel):
+    task: str = Field(min_length=1, max_length=4000)
+
+
 @app.get("/")
 def home():
     return FileResponse(WEB_DIR / "index.html")
@@ -37,6 +43,18 @@ def home():
 @app.get("/api/health")
 def health():
     return {"status": "online", "name": "Huss"}
+
+
+@app.post("/api/plan")
+def create_plan(request: PlanRequest):
+    try:
+        return planner.plan(request.task)
+    except Exception as error:
+        print("Planning error:", repr(error))
+        raise HTTPException(
+            status_code=502,
+            detail="Huss could not create the task plan."
+        )
 
 
 def save_memories(messages, completed):

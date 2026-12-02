@@ -392,14 +392,6 @@ button:disabled {
     letter-spacing: 2px;
 }
 
-#statusDot {
-    color: #a52c37;
-}
-
-#statusDot.online {
-    color: #78936e;
-}
-
 /* SIDE DECORATIONS */
 
 .sticker {

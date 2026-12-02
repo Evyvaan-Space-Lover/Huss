@@ -1,15 +1,22 @@
-
 from openai import OpenAI
-from config import API_KEY, BASE_URL, MODEL
+
+from config import API_KEY, BASE_URL
 from core.memory import Memory
+from core.router import ModelRouter
 
 
 class HussAI:
     def __init__(self):
         self.client = OpenAI(api_key=API_KEY, base_url=BASE_URL,timeout=60.0)
+
         self.memory = Memory()
+        self.router = ModelRouter()
 
     def stream(self, messages):
+        selected_model = self.router.route(messages)
+
+        print(f"Huss selected model: {selected_model}")
+
         memories = self.memory.recall(limit=10)
 
         memory_context = "\n".join(
@@ -24,12 +31,13 @@ class HussAI:
                 "You're a little evil.\n\n"
                 "PERSISTENT MEMORY:\n"
                 f"{memory_context if memory_context else 'No memories stored.'}\n\n"
-                "Use these memories when relevant. "
-                "Never invent memories."
+                "Use memories only when relevant. "
+                "Never invent memories. "
+                "Write clearly and naturally."
             )
         }
 
-        stream = self.client.chat.completions.create(model=MODEL, messages=[system_message] + messages, temperature=0.8,  max_tokens=500, stream=True)
+        stream = self.client.chat.completions.create(model=selected_model, messages=[system_message] + messages, temperature=0.8, max_tokens=700, stream=True)
 
         try:
             for chunk in stream:
@@ -40,5 +48,6 @@ class HussAI:
 
                 if token:
                     yield token
+
         finally:
             stream.close()
