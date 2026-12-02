@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from core.ai import HussAI
 from core.memory_manager import MemoryManager
 
+#
 # python3 -m uvicorn main:app --host 0.0.0.0 --port 8000
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -40,8 +41,18 @@ def health():
     return {"status": "online", "name": "Huss"}
 
 
+def save_memories(messages):
+    try:
+        memory_manager.extract(messages)
+    except Exception as error:
+        print("Memory extraction failed:", repr(error))
+
+
 @app.post("/api/chat")
-def chat(request: ChatRequest):
+def chat(
+    request: ChatRequest,
+    background_tasks: BackgroundTasks
+):
     messages = []
 
     for message in request.messages:
@@ -57,17 +68,22 @@ def chat(request: ChatRequest):
         })
 
     try:
+        # Generate Huss's response.
         answer = ai.respond(messages)
 
-        # Include Huss's answer in the memory extraction.
+        # Prepare memory extraction separately.
         conversation_for_memory = messages + [
-            {"role": "assistant", "content": answer}
+            {
+                "role": "assistant",
+                "content": answer
+            }
         ]
 
-        try:
-            memory_manager.extract(conversation_for_memory)
-        except Exception as error:
-            print("Memory extraction failed:", repr(error))
+        # Schedule memory extraction after returning the response.
+        background_tasks.add_task(
+            save_memories,
+            conversation_for_memory
+        )
 
         return {"reply": answer}
 
@@ -76,5 +92,5 @@ def chat(request: ChatRequest):
 
         raise HTTPException(
             status_code=502,
-            detail="Huss could not reach her AI provider. Check the server terminal."
+            detail="Huss could not reach her AI provider."
         )

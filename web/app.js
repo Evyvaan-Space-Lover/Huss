@@ -130,7 +130,7 @@ form.addEventListener("submit", async (event) => {
             headers: {
                 "Content-Type": "application/json"
             },
-            body: JSON.stringify({ messages: history })
+            body: JSON.stringify({messages: history.slice(-10)})
         });
 
         const data = await response.json();
