@@ -1,0 +1,77 @@
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+from core.ai import HussAI
+
+# python3 -m uvicorn main:app --host 0.0.0.0 --port 8000
+
+BASE_DIR = Path(__file__).resolve().parent
+WEB_DIR = BASE_DIR / "web"
+
+app = FastAPI(title="Huss")
+
+ai = HussAI()
+
+app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
+
+
+class ChatMessage(BaseModel):
+    role: str
+    content: str = Field(min_length=1, max_length=12000)
+
+
+class ChatRequest(BaseModel):
+    messages: list[ChatMessage] = Field(
+        min_length=1,
+        max_length=30
+    )
+
+
+@app.get("/")
+def home():
+    return FileResponse(WEB_DIR / "index.html")
+
+
+@app.get("/api/health")
+def health():
+    return {"status": "online", "name": "Huss"}
+
+
+@app.post("/api/chat")
+def chat(request: ChatRequest):
+
+    messages = [
+        {
+            "role": "system",
+            "content": "You are Huss, an AI assistant."
+        }
+    ]
+
+    for message in request.messages:
+        if message.role not in ("user", "assistant"):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid message role"
+            )
+
+        messages.append({
+            "role": message.role,
+            "content": message.content
+        })
+
+    try:
+        answer = ai.respond(messages)
+
+        return {
+            "reply": answer
+        }
+
+    except Exception:
+        raise HTTPException(
+            status_code=502,
+            detail="Huss could not reach her AI provider."
+        )

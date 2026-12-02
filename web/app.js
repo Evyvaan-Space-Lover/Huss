@@ -1,0 +1,142 @@
+const form = document.getElementById("chatForm");
+const input = document.getElementById("messageInput");
+const sendButton = document.getElementById("sendButton");
+const conversation = document.getElementById("conversation");
+const statusDot = document.getElementById("statusDot");
+const statusText = document.getElementById("statusText");
+
+const history = [];
+
+let eyeAwakened = false;
+
+function awakenHuss() {
+    if (eyeAwakened) return;
+    eyeAwakened = true;
+
+    const eye = document.getElementById("eyeReveal");
+    eye.classList.add("awake");
+
+    // Short synthesized awakening sound
+    try {
+        const AudioContext =
+            window.AudioContext || window.webkitAudioContext;
+
+        const ctx = new AudioContext();
+        const oscillator = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        oscillator.type = "sawtooth";
+        oscillator.frequency.setValueAtTime(95, ctx.currentTime);
+        oscillator.frequency.exponentialRampToValueAtTime(
+            38, ctx.currentTime + 0.9
+        );
+
+        gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(
+            0.12, ctx.currentTime + 0.15
+        );
+        gain.gain.exponentialRampToValueAtTime(
+            0.0001, ctx.currentTime + 1.1
+        );
+
+        oscillator.connect(gain);
+        gain.connect(ctx.destination);
+
+        oscillator.start();
+        oscillator.stop(ctx.currentTime + 1.1);
+    } catch (error) {
+        console.warn("Audio unavailable:", error);
+    }
+}
+
+function setStatus(online, text) {
+    statusDot.classList.toggle("online", online);
+    statusText.textContent = text;
+}
+
+function addMessage(role, content) {
+    const opening = document.getElementById("opening");
+    if (opening) opening.remove();
+
+    const message = document.createElement("article");
+    message.className = `message ${role}`;
+
+    const label = document.createElement("div");
+    label.className = "message-label";
+    label.textContent = role === "user" ? "YOU" : "HUSS";
+
+    const body = document.createElement("div");
+    body.className = "message-content";
+    body.textContent = content;
+
+    message.append(label, body);
+    conversation.appendChild(message);
+    conversation.scrollTop = conversation.scrollHeight;
+
+    return body;
+}
+
+async function checkConnection() {
+    try {
+        const response = await fetch("/api/health");
+        if (!response.ok) throw new Error("Offline");
+        setStatus(true, "ONLINE");
+    } catch {
+        setStatus(false, "OFFLINE");
+    }
+}
+
+input.addEventListener("input", () => {
+    input.style.height = "auto";
+    input.style.height = `${Math.min(input.scrollHeight, 150)}px`;
+});
+
+form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+
+    const content = input.value.trim();
+    if (!content || sendButton.disabled) return;
+
+    awakenHuss();
+
+    addMessage("user", content);
+    history.push({ role: "user", content });
+
+    input.value = "";
+    input.style.height = "auto";
+    sendButton.disabled = true;
+    setStatus(false, "THINKING");
+
+    const replyElement = addMessage("assistant", "…");
+
+    try {
+        const response = await fetch("/api/chat", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ messages: history })
+        });
+
+        if (!response.ok) {
+            throw new Error("Huss could not respond. Check the server and API configuration.");
+        }
+
+        const data = await response.json();
+        if (!data.reply) throw new Error("The AI provider returned an empty response.");
+
+        replyElement.textContent = data.reply;
+        history.push({ role: "assistant", content: data.reply });
+        setStatus(true, "ONLINE");
+
+    } catch (error) {
+        replyElement.textContent = error.message;
+        history.pop();
+        setStatus(false, "CONNECTION ERROR");
+    } finally {
+        sendButton.disabled = false;
+        input.focus();
+        conversation.scrollTop = conversation.scrollHeight;
+    }
+});
+
+checkConnection();
+setInterval(checkConnection, 15000);
