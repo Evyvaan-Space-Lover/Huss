@@ -14,7 +14,10 @@ function awakenHuss() {
     eyeAwakened = true;
 
     const eye = document.getElementById("eyeReveal");
-    eye.classList.add("awake");
+
+    if (eye) {
+        eye.classList.add("awake");
+    }
 
     // Short synthesized awakening sound
     try {
@@ -50,8 +53,13 @@ function awakenHuss() {
 }
 
 function setStatus(online, text) {
-    statusDot.classList.toggle("online", online);
-    statusText.textContent = text;
+    if (statusDot) {
+        statusDot.classList.toggle("online", online);
+    }
+
+    if (statusText) {
+        statusText.textContent = text;
+    }
 }
 
 function addMessage(role, content) {

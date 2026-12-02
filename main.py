@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from core.ai import HussAI
+from core.memory_manager import MemoryManager
 
 # python3 -m uvicorn main:app --host 0.0.0.0 --port 8000
 
@@ -15,6 +16,7 @@ WEB_DIR = BASE_DIR / "web"
 app = FastAPI(title="Huss")
 
 ai = HussAI()
+memory_manager = MemoryManager()
 
 app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
@@ -25,10 +27,7 @@ class ChatMessage(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    messages: list[ChatMessage] = Field(
-        min_length=1,
-        max_length=30
-    )
+    messages: list[ChatMessage] = Field(min_length=1, max_length=30)
 
 
 @app.get("/")
@@ -44,12 +43,7 @@ def health():
 @app.post("/api/chat")
 def chat(request: ChatRequest):
 
-    messages = [
-        {
-            "role": "system",
-            "content": "You are Huss, an AI assistant."
-        }
-    ]
+    messages = []
 
     for message in request.messages:
         if message.role not in ("user", "assistant"):
@@ -65,6 +59,11 @@ def chat(request: ChatRequest):
 
     try:
         answer = ai.respond(messages)
+
+        try:
+            memory_manager.extract(messages)
+        except Exception as error:
+            print("Memory extraction failed:", error)
 
         return {
             "reply": answer
