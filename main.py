@@ -42,7 +42,6 @@ def health():
 
 @app.post("/api/chat")
 def chat(request: ChatRequest):
-
     messages = []
 
     for message in request.messages:
@@ -60,17 +59,22 @@ def chat(request: ChatRequest):
     try:
         answer = ai.respond(messages)
 
+        # Include Huss's answer in the memory extraction.
+        conversation_for_memory = messages + [
+            {"role": "assistant", "content": answer}
+        ]
+
         try:
-            memory_manager.extract(messages)
+            memory_manager.extract(conversation_for_memory)
         except Exception as error:
-            print("Memory extraction failed:", error)
+            print("Memory extraction failed:", repr(error))
 
-        return {
-            "reply": answer
-        }
+        return {"reply": answer}
 
-    except Exception:
+    except Exception as error:
+        print("Huss AI error:", repr(error))
+
         raise HTTPException(
             status_code=502,
-            detail="Huss could not reach her AI provider."
+            detail="Huss could not reach her AI provider. Check the server terminal."
         )

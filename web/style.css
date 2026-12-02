@@ -236,38 +236,44 @@ body {
 
 /* CHAT AREA */
 
+
 .oracle {
-    padding: 10px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+
+    padding: 10px 12px;
     border-top: 2px ridge #55404a;
     border-bottom: 2px ridge #55404a;
+
     text-align: left;
     background: rgba(0, 0, 0, 0.76);
-   display: flex;
-flex-direction: column;
-max-height: 480px;
-overflow-y: auto;
-scrollbar-color: #63414a #080708;
-scrollbar-width: thin;
+
+    min-height: 180px;
+    max-height: 480px;
+    overflow-y: auto;
+
+    scrollbar-color: #63414a #080708;
+    scrollbar-width: thin;
 }
 
 .oracle-heading {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: 15px;
-    color: #a32d39;
-    text-align: center;
+    flex-shrink: 0;
 }
 
-.oracle-heading h3 {
-    font-family: 'UnifrakturMaguntia', cursive;
-    font-size: 32px;
-    font-weight: normal;
-    margin: 10px 0;
+.message {
+    max-width: 90%;
+    padding: 8px 0;
+    animation: appear 0.4s ease;
 }
 
-.oracle-heading span {
-    color: #807079;
+.message.user {
+    align-self: flex-end;
+    text-align: right;
+}
+
+.message.assistant {
+    align-self: flex-start;
 }
 
 .opening {

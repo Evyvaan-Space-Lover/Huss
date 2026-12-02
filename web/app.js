@@ -6,7 +6,6 @@ const statusDot = document.getElementById("statusDot");
 const statusText = document.getElementById("statusText");
 
 const history = [];
-
 let eyeAwakened = false;
 
 function awakenHuss() {
@@ -14,15 +13,13 @@ function awakenHuss() {
     eyeAwakened = true;
 
     const eye = document.getElementById("eyeReveal");
+    if (eye) eye.classList.add("awake");
 
-    if (eye) {
-        eye.classList.add("awake");
-    }
-
-    // Short synthesized awakening sound
     try {
         const AudioContext =
             window.AudioContext || window.webkitAudioContext;
+
+        if (!AudioContext) return;
 
         const ctx = new AudioContext();
         const oscillator = ctx.createOscillator();
@@ -47,6 +44,8 @@ function awakenHuss() {
 
         oscillator.start();
         oscillator.stop(ctx.currentTime + 1.1);
+
+        oscillator.onended = () => ctx.close();
     } catch (error) {
         console.warn("Audio unavailable:", error);
     }
@@ -60,6 +59,10 @@ function setStatus(online, text) {
     if (statusText) {
         statusText.textContent = text;
     }
+}
+
+function scrollConversation() {
+    conversation.scrollTop = conversation.scrollHeight;
 }
 
 function addMessage(role, content) {
@@ -79,8 +82,8 @@ function addMessage(role, content) {
 
     message.append(label, body);
     conversation.appendChild(message);
-    conversation.scrollTop = conversation.scrollHeight;
 
+    scrollConversation();
     return body;
 }
 
@@ -88,6 +91,7 @@ async function checkConnection() {
     try {
         const response = await fetch("/api/health");
         if (!response.ok) throw new Error("Offline");
+
         setStatus(true, "ONLINE");
     } catch {
         setStatus(false, "OFFLINE");
@@ -108,41 +112,61 @@ form.addEventListener("submit", async (event) => {
     awakenHuss();
 
     addMessage("user", content);
-    history.push({ role: "user", content });
+
+    const userMessage = { role: "user", content };
+    history.push(userMessage);
 
     input.value = "";
     input.style.height = "auto";
     sendButton.disabled = true;
+
     setStatus(false, "THINKING");
 
-    const replyElement = addMessage("assistant", "…");
+    const replyElement = addMessage("assistant", "The silence stirs...");
 
     try {
         const response = await fetch("/api/chat", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: {
+                "Content-Type": "application/json"
+            },
             body: JSON.stringify({ messages: history })
         });
 
+        const data = await response.json();
+
         if (!response.ok) {
-            throw new Error("Huss could not respond. Check the server and API configuration.");
+            throw new Error(data.detail || `Server error: ${response.status}`);
         }
 
-        const data = await response.json();
-        if (!data.reply) throw new Error("The AI provider returned an empty response.");
+        if (!data.reply) {
+            throw new Error("Huss returned an empty response.");
+        }
 
         replyElement.textContent = data.reply;
-        history.push({ role: "assistant", content: data.reply });
+
+        history.push({
+            role: "assistant",
+            content: data.reply
+        });
+
         setStatus(true, "ONLINE");
 
     } catch (error) {
-        replyElement.textContent = error.message;
-        history.pop();
+        replyElement.textContent = `Something went wrong: ${error.message}`;
+
+        const failedIndex = history.indexOf(userMessage);
+        if (failedIndex !== -1) {
+            history.splice(failedIndex, 1);
+        }
+
         setStatus(false, "CONNECTION ERROR");
+        console.error("Huss chat error:", error);
+
     } finally {
         sendButton.disabled = false;
         input.focus();
-        conversation.scrollTop = conversation.scrollHeight;
+        scrollConversation();
     }
 });
 
