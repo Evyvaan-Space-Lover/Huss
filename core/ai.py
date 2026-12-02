@@ -6,10 +6,10 @@ from core.memory import Memory
 
 class HussAI:
     def __init__(self):
-        self.client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=60.0)
+        self.client = OpenAI(api_key=API_KEY, base_url=BASE_URL,timeout=60.0)
         self.memory = Memory()
 
-    def respond(self, messages):
+    def stream(self, messages):
         memories = self.memory.recall(limit=10)
 
         memory_context = "\n".join(
@@ -29,6 +29,16 @@ class HussAI:
             )
         }
 
-        response = self.client.chat.completions.create(model=MODEL, messages=[system_message] + messages, temperature=0.8, max_tokens=500)
+        stream = self.client.chat.completions.create(model=MODEL, messages=[system_message] + messages, temperature=0.8,  max_tokens=500, stream=True)
 
-        return response.choices[0].message.content
+        try:
+            for chunk in stream:
+                if not chunk.choices:
+                    continue
+
+                token = chunk.choices[0].delta.content
+
+                if token:
+                    yield token
+        finally:
+            stream.close()

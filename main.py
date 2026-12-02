@@ -1,15 +1,13 @@
+import json
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from core.ai import HussAI
 from core.memory_manager import MemoryManager
-
-#
-# python3 -m uvicorn main:app --host 0.0.0.0 --port 8000
 
 BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
@@ -41,7 +39,10 @@ def health():
     return {"status": "online", "name": "Huss"}
 
 
-def save_memories(messages):
+def save_memories(messages, completed):
+    if not completed["done"]:
+        return
+
     try:
         memory_manager.extract(messages)
     except Exception as error:
@@ -67,30 +68,60 @@ def chat(
             "content": message.content
         })
 
-    try:
-        # Generate Huss's response.
-        answer = ai.respond(messages)
+    conversation_for_memory = list(messages)
+    completed = {"done": False}
 
-        # Prepare memory extraction separately.
-        conversation_for_memory = messages + [
-            {
-                "role": "assistant",
-                "content": answer
-            }
-        ]
+    def generate():
+        reply_parts = []
 
-        # Schedule memory extraction after returning the response.
-        background_tasks.add_task(
-            save_memories,
-            conversation_for_memory
-        )
+        try:
+            for token in ai.stream(messages):
+                reply_parts.append(token)
 
-        return {"reply": answer}
+                yield (
+                    "data: "
+                    + json.dumps(
+                        {"token": token},
+                        ensure_ascii=False
+                    )
+                    + "\n\n"
+                )
 
-    except Exception as error:
-        print("Huss AI error:", repr(error))
+            answer = "".join(reply_parts)
 
-        raise HTTPException(
-            status_code=502,
-            detail="Huss could not reach her AI provider."
-        )
+            if answer:
+                conversation_for_memory.append({
+                    "role": "assistant",
+                    "content": answer
+                })
+
+                completed["done"] = True
+
+            yield "data: [DONE]\n\n"
+
+        except Exception as error:
+            print("Huss streaming error:", repr(error))
+
+            yield (
+                "data: "
+                + json.dumps({
+                    "error": "Huss encountered an AI provider error."
+                })
+                + "\n\n"
+            )
+
+    background_tasks.add_task(
+        save_memories,
+        conversation_for_memory,
+        completed
+    )
+
+    return StreamingResponse(
+        generate(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no"
+        },
+        background=background_tasks
+    )

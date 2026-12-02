@@ -122,7 +122,7 @@ form.addEventListener("submit", async (event) => {
 
     setStatus(false, "THINKING");
 
-    const replyElement = addMessage("assistant", "The silence stirs...");
+    const replyElement = addMessage("assistant", "");
 
     try {
         const response = await fetch("/api/chat", {
@@ -130,32 +130,82 @@ form.addEventListener("submit", async (event) => {
             headers: {
                 "Content-Type": "application/json"
             },
-            body: JSON.stringify({messages: history.slice(-10)})
+            body: JSON.stringify({
+                messages: history.slice(-10)
+            })
         });
 
-        const data = await response.json();
-
         if (!response.ok) {
-            throw new Error(data.detail || `Server error: ${response.status}`);
+            const data = await response.json();
+            throw new Error(data.detail || "Server error");
         }
 
-        if (!data.reply) {
+        if (!response.body) {
+            throw new Error("Streaming is unavailable.");
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+
+        let buffer = "";
+        let fullReply = "";
+        let finished = false;
+
+        while (!finished) {
+            const { value, done } = await reader.read();
+
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+
+            const events = buffer.split("\n\n");
+            buffer = events.pop();
+
+            for (const event of events) {
+                const line = event
+                    .split(/\r?\n/)
+                    .find(line => line.trimStart().startsWith("data:"));
+
+                if (!line) continue;
+
+                const data = line.slice(5).trim();
+
+                if (data === "[DONE]") {
+                    finished = true;
+                    break;
+                }
+
+                const payload = JSON.parse(data);
+
+                if (payload.error) {
+                    throw new Error(payload.error);
+                }
+
+                if (typeof payload.token === "string") {
+                    fullReply += payload.token;
+                    replyElement.textContent = fullReply;
+                    scrollConversation();
+                }
+            }
+        }
+
+        if (!fullReply) {
             throw new Error("Huss returned an empty response.");
         }
 
-        replyElement.textContent = data.reply;
-
         history.push({
             role: "assistant",
-            content: data.reply
+            content: fullReply
         });
 
         setStatus(true, "ONLINE");
 
     } catch (error) {
-        replyElement.textContent = `Something went wrong: ${error.message}`;
+        replyElement.textContent =
+            `Something went wrong: ${error.message}`;
 
         const failedIndex = history.indexOf(userMessage);
+
         if (failedIndex !== -1) {
             history.splice(failedIndex, 1);
         }
