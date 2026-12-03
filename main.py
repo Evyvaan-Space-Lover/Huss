@@ -1,5 +1,7 @@
 import json
+import re
 from pathlib import Path
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, BackgroundTasks
 from fastapi.staticfiles import StaticFiles
@@ -9,17 +11,34 @@ from pydantic import BaseModel, Field
 from core.ai import HussAI
 from core.memory_manager import MemoryManager
 from core.planner import HussPlanner
+from core.tasks import TaskManager
+from core.worker import TaskWorker
 
 BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
 
-app = FastAPI(title="Huss")
-
 ai = HussAI()
 memory_manager = MemoryManager()
 planner = HussPlanner()
+tasks = TaskManager()
+worker = TaskWorker()
 
-app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
+
+@asynccontextmanager
+async def lifespan(app):
+    worker.start()
+    worker.wake()
+    yield
+    worker.stop()
+
+
+app = FastAPI(title="Huss", lifespan=lifespan)
+
+app.mount(
+    "/static",
+    StaticFiles(directory=str(WEB_DIR)),
+    name="static"
+)
 
 
 class ChatMessage(BaseModel):
@@ -35,6 +54,54 @@ class PlanRequest(BaseModel):
     task: str = Field(min_length=1, max_length=4000)
 
 
+class TaskRequest(BaseModel):
+    task: str = Field(min_length=1, max_length=4000)
+    priority: int = Field(default=50, ge=1, le=100)
+
+TASK_VERBS = ("inspect", "list", "summarize", "summarise", "analyze","analyse", "review","audit","check","fix","debug", "create", "build", "implement", "write", "generate", "research", "find", "compare", "calculate", "organize", "organise", "update", "modify", "refactor", "test", "scan", "search", "examine", "document", "design", "develop", "translate", "convert")
+
+VERB_PATTERN = "|".join(TASK_VERBS)
+
+TASK_PATTERNS = [
+    rf"^\s*(?:huss[,!:]?\s*)?(?:please\s+)?(?:can you|could you|would you)\s+(?:please\s+)?(?:{VERB_PATTERN})\b",
+    rf"^\s*(?:huss[,!:]?\s*)?(?:please\s+)?(?:i need you to|i want you to)\s+(?:{VERB_PATTERN})\b",
+    rf"^\s*(?:huss[,!:]?\s*)?(?:please\s+)?(?:{VERB_PATTERN})\b",
+    rf"^\s*i(?:'d| would) like you to\s+(?:{VERB_PATTERN})\b"
+]
+
+
+def detect_task_intent(message):
+    text = message.strip()
+
+    if not text:
+        return False
+
+    for pattern in TASK_PATTERNS:
+        if re.search(pattern, text, re.IGNORECASE):
+            return True
+
+    return False
+
+
+def queued_response(task_id):
+    message = (
+        f"I've added that to my task queue. "
+        f"Task #{task_id} is now queued for execution."
+    )
+
+    yield (
+        "data: "
+        + json.dumps(
+            {"token": message},
+            ensure_ascii=False
+        )
+        + "\n\n"
+    )
+
+    yield "data: [DONE]\n\n"
+
+
+
 @app.get("/")
 def home():
     return FileResponse(WEB_DIR / "index.html")
@@ -42,7 +109,11 @@ def home():
 
 @app.get("/api/health")
 def health():
-    return {"status": "online", "name": "Huss"}
+    return {
+        "status": "online",
+        "name": "Huss",
+        "agent": "online"
+    }
 
 
 @app.post("/api/plan")
@@ -57,6 +128,44 @@ def create_plan(request: PlanRequest):
         )
 
 
+@app.post("/api/tasks")
+def create_task(request: TaskRequest):
+    try:
+        task = tasks.create(
+            request.task,
+            request.priority
+        )
+
+        worker.wake()
+        return task
+
+    except Exception as error:
+        print("Task creation error:", repr(error))
+        raise HTTPException(
+            status_code=500,
+            detail="Huss could not create the task."
+        )
+
+
+@app.get("/api/tasks")
+def list_tasks():
+    return {"tasks": tasks.list(limit=50)}
+
+
+@app.get("/api/tasks/{task_id}")
+def get_task(task_id: int):
+    task = tasks.get(task_id)
+
+    if not task:
+        raise HTTPException(
+            status_code=404,
+            detail="Task not found."
+        )
+
+    return task
+
+
+
 def save_memories(messages, completed):
     if not completed["done"]:
         return
@@ -65,6 +174,7 @@ def save_memories(messages, completed):
         memory_manager.extract(messages)
     except Exception as error:
         print("Memory extraction failed:", repr(error))
+
 
 
 @app.post("/api/chat")
@@ -86,6 +196,48 @@ def chat(
             "content": message.content
         })
 
+    # Check only the newest user message.
+    latest_user_message = next(
+        (
+            message["content"]
+            for message in reversed(messages)
+            if message["role"] == "user"
+        ),
+        ""
+    )
+
+    # Explicit task requests go to the background agent.
+    if detect_task_intent(latest_user_message):
+        try:
+            task = tasks.create(
+                latest_user_message,
+                priority=50
+            )
+
+            worker.wake()
+
+            print(
+                f"Huss detected a task and queued task #{task['id']}"
+            )
+
+            return StreamingResponse(
+                queued_response(task["id"]),
+                media_type="text/event-stream",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "X-Accel-Buffering": "no"
+                }
+            )
+
+        except Exception as error:
+            print("Automatic task creation error:", repr(error))
+
+            raise HTTPException(
+                status_code=500,
+                detail="Huss could not queue that task."
+            )
+
+    # Otherwise, continue ordinary conversation.
     conversation_for_memory = list(messages)
     completed = {"done": False}
 

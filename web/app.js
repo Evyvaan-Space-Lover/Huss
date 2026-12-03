@@ -1,3 +1,4 @@
+
 const form = document.getElementById("chatForm");
 const input = document.getElementById("messageInput");
 const sendButton = document.getElementById("sendButton");
@@ -222,3 +223,251 @@ form.addEventListener("submit", async (event) => {
 
 checkConnection();
 setInterval(checkConnection, 15000);
+
+
+
+const taskForm = document.getElementById("taskForm");
+const taskInput = document.getElementById("taskInput");
+const taskPriority = document.getElementById("taskPriority");
+const taskSubmit = document.getElementById("taskSubmit");
+const taskList = document.getElementById("taskList");
+const taskCount = document.getElementById("taskCount");
+const taskDetail = document.getElementById("taskDetail");
+const taskDetailStatus = document.getElementById("taskDetailStatus");
+const refreshTasksButton = document.getElementById("refreshTasks");
+
+let selectedTaskId = null;
+let taskRefreshInProgress = false;
+
+function statusClass(status) {
+    return String(status || "unknown")
+        .toLowerCase()
+        .replace(/[^a-z-]/g, "");
+}
+
+function makeTaskEntry(task) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "task-entry";
+
+    if (Number(task.id) === Number(selectedTaskId)) {
+        button.classList.add("selected");
+    }
+
+    const title = document.createElement("span");
+    title.className = "task-entry-title";
+    title.textContent = `#${task.id} — ${task.title}`;
+
+    const meta = document.createElement("span");
+    meta.className = "task-entry-meta";
+
+    const status = document.createElement("span");
+    status.className = `task-status ${statusClass(task.status)}`;
+    status.textContent = String(task.status || "unknown").toUpperCase();
+
+    const priority = document.createElement("span");
+    priority.textContent = `PRIORITY ${task.priority ?? "—"}`;
+
+    meta.append(status, priority);
+    button.append(title, meta);
+
+    button.addEventListener("click", () => {
+        selectedTaskId = Number(task.id);
+        loadTaskDetail(selectedTaskId);
+        loadTaskList();
+    });
+
+    return button;
+}
+
+async function loadTaskList() {
+    if (taskRefreshInProgress) return;
+    taskRefreshInProgress = true;
+
+    try {
+        const response = await fetch("/api/tasks");
+        if (!response.ok) {
+            throw new Error("Could not retrieve the task queue.");
+        }
+
+        const data = await response.json();
+        const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+
+        taskList.replaceChildren();
+
+        if (tasks.length === 0) {
+            const empty = document.createElement("p");
+            empty.className = "task-empty";
+            empty.textContent =
+                "The queue is empty. Issue a directive above.";
+            taskList.appendChild(empty);
+        } else {
+            tasks.forEach(task => {
+                taskList.appendChild(makeTaskEntry(task));
+            });
+        }
+
+        taskCount.textContent =
+            `${tasks.length} RECORD${tasks.length === 1 ? "" : "S"} FOUND`;
+
+        if (
+            selectedTaskId !== null &&
+            tasks.some(task => Number(task.id) === selectedTaskId)
+        ) {
+            await loadTaskDetail(selectedTaskId);
+        } else if (selectedTaskId === null && tasks.length > 0) {
+            selectedTaskId = Number(tasks[0].id);
+            await loadTaskDetail(selectedTaskId);
+            taskList.replaceChildren(...tasks.map(makeTaskEntry));
+        }
+
+    } catch (error) {
+        taskCount.textContent = "THE RECORDS COULD NOT BE RETRIEVED";
+        console.error("Huss task list error:", error);
+
+    } finally {
+        taskRefreshInProgress = false;
+    }
+}
+
+async function loadTaskDetail(taskId) {
+    try {
+        const response = await fetch(`/api/tasks/${taskId}`);
+        if (!response.ok) {
+            throw new Error("Could not retrieve this task.");
+        }
+
+        const task = await response.json();
+        taskDetail.replaceChildren();
+
+        taskDetailStatus.className =
+            `task-status ${statusClass(task.status)}`;
+
+        taskDetailStatus.textContent =
+            String(task.status || "unknown").toUpperCase();
+
+        const title = document.createElement("h4");
+        title.className = "task-detail-title";
+        title.textContent = `#${task.id} — ${task.title}`;
+
+        const meta = document.createElement("p");
+        meta.className = "task-detail-meta";
+        meta.textContent =
+            `Priority: ${task.priority} · Created: ${task.created_at || "Unknown"}`;
+
+        taskDetail.append(title, meta);
+
+        const logsSection = document.createElement("section");
+        logsSection.className = "task-detail-section";
+
+        const logsHeading = document.createElement("h4");
+        logsHeading.textContent = "EXECUTION LOG";
+
+        const logs = document.createElement("ol");
+        logs.className = "task-log-list";
+
+        const entries = Array.isArray(task.logs) ? task.logs : [];
+
+        if (entries.length === 0) {
+            const item = document.createElement("li");
+            item.textContent = "No execution entries yet.";
+            logs.appendChild(item);
+        } else {
+            entries.forEach(entry => {
+                const item = document.createElement("li");
+                item.textContent = String(entry);
+                logs.appendChild(item);
+            });
+        }
+
+        logsSection.append(logsHeading, logs);
+        taskDetail.appendChild(logsSection);
+
+        const resultSection = document.createElement("section");
+        resultSection.className = "task-detail-section";
+
+        const resultHeading = document.createElement("h4");
+        resultHeading.textContent =
+            task.status === "failed" ? "FAILURE REPORT" : "RESULT";
+
+        const result = document.createElement("div");
+        result.className = "task-result";
+
+        if (task.status === "failed") {
+            result.classList.add("task-error");
+        }
+
+        result.textContent = task.result || (
+            task.status === "running"
+                ? "Huss is working on this directive..."
+                : "No result has been recorded yet."
+        );
+
+        resultSection.append(resultHeading, result);
+        taskDetail.appendChild(resultSection);
+
+    } catch (error) {
+        taskDetailStatus.textContent = "UNAVAILABLE";
+        taskDetail.textContent = error.message;
+        console.error("Huss task detail error:", error);
+    }
+}
+
+if (taskForm) {
+    taskForm.addEventListener("submit", async (event) => {
+        event.preventDefault();
+
+        const task = taskInput.value.trim();
+        if (!task || taskSubmit.disabled) return;
+
+        taskSubmit.disabled = true;
+        taskSubmit.textContent = "SENDING...";
+
+        try {
+            const response = await fetch("/api/tasks", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({
+                    task,
+                    priority: Number(taskPriority.value)
+                })
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(
+                    data.detail || "Huss could not queue this directive."
+                );
+            }
+
+            taskInput.value = "";
+            selectedTaskId = Number(data.id);
+
+            await loadTaskList();
+            await loadTaskDetail(selectedTaskId);
+
+            setStatus(true, `TASK #${selectedTaskId} QUEUED`);
+
+        } catch (error) {
+            setStatus(false, "TASK ERROR");
+            taskDetail.textContent = error.message;
+            console.error("Huss task creation error:", error);
+
+        } finally {
+            taskSubmit.disabled = false;
+            taskSubmit.textContent = "QUEUE DIRECTIVE ↗";
+        }
+    });
+}
+
+if (refreshTasksButton) {
+    refreshTasksButton.addEventListener("click", loadTaskList);
+}
+
+if (taskList) {
+    loadTaskList();
+    setInterval(loadTaskList, 4000);
+}

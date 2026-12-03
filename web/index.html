@@ -8,35 +8,26 @@
 </head>
 <body>
     <div class="page">
-
         <header class="banner">
             <div class="forest">♠ ♱ ♠ ♱ ♠ ♱ ♠ ♱ ♠ ♱ ♠ ♱ ♠</div>
             <div class="banner-inner">
                 <span class="banner-left">✦ DOMINUS NOCTIS ✦</span>
                 <h1>Huss</h1>
-                
             </div>
             <div class="ornamental-border">❦ ❧ ♱ ❧ ❦ ❧ ♱ ❧ ❦ ❧ ♱ ❧ ❦</div>
         </header>
 
         <div class="ticker">
-            <marquee scrollamount="3">
-                ✦ Welcome, Normie ✦ 
-            </marquee>
-            <marquee>
-
-
-              
-                ✦ spooky scary skeletons ✦
-            </marquee>
+            <marquee scrollamount="3">✦ Welcome, Normie ✦</marquee>
+            <marquee>✦ spooky scary skeletons ✦</marquee>
         </div>
 
         <main class="layout">
-
             <aside class="sidebar left">
                 <h2>✧ INDEX ✧</h2>
                 <a href="#welcome">The Entrance</a>
                 <a href="#conversation">The Oracle</a>
+                <a href="#operations">The Operations</a>
                 <a href="#about">The Entity</a>
 
                 <div class="side-art">🕯️</div>
@@ -45,7 +36,7 @@
                 <div class="side-warning">
                     YOU ARE VISITED<br>
                     <strong>BEWARE</strong>
-                    <small>of what answers. (or not i dont really care)</small>
+                    <small>of what answers. (or do dint be beware of the answers i dont really care)</small>
                 </div>
             </aside>
 
@@ -53,9 +44,7 @@
                 <div class="welcome" id="welcome">
                     <div class="sigils">☽ ✦ ♱ ✦ ☾</div>
                     <div class="eye" id="eyeReveal">
-                      
-                      
-                      <img src="/static/assets/CreepyAhhEye.gif" alt="">
+                        <img src="/static/assets/CreepyAhhEye.gif" alt="">
                     </div>
                     <h2>Welcome, Dear Internet Person.</h2>
                     <p class="subtitle">
@@ -72,11 +61,8 @@
                     <div class="oracle-heading">
                         <marquee>The Oracle's Chamber</marquee>
                     </div>
-
                     <div class="opening" id="opening">
-                        <p class="oracle-intro">
-                            The silence is waiting.
-                        </p>
+                        <p class="oracle-intro">The silence is waiting.</p>
                     </div>
                 </section>
 
@@ -92,6 +78,79 @@
                     <button id="sendButton" type="submit">send</button>
                 </form>
 
+                <section class="operations" id="operations">
+                    <div class="operations-heading">
+                        <p class="operations-kicker">✧ The Clogs Chamber✧</p>
+                        <h2>Operations</h2>
+                        <p class="operations-subtitle">
+                            Orders given. Work in progress. Records kept.
+                        </p>
+                    </div>
+
+                    <form class="task-composer" id="taskForm">
+                        <label for="taskInput">Issue a Bebod</label>
+                        <textarea
+                            id="taskInput"
+                            rows="2"
+                            maxlength="4000"
+                            placeholder="Tell Huss what needs to be done..."
+                            required
+                        ></textarea>
+
+                        <div class="task-form-footer">
+                            <label for="taskPriority">
+                                Antecedences
+                                <select id="taskPriority">
+                                    <option value="30">Low</option>
+                                    <option value="50" selected>Normal</option>
+                                    <option value="80">High</option>
+                                    <option value="100">Urgent</option>
+                                </select>
+                            </label>
+                            <button id="taskSubmit" type="submit">
+                                Queue Decrees
+                            </button>
+                        </div>
+                    </form>
+
+                    <div class="task-columns">
+                        <section class="task-list-panel">
+                            <div class="task-panel-heading">
+                                <h3>The Queue</h3>
+                                <button id="refreshTasks" type="button">
+                                    Load the Scrolls again
+                                </button>
+                            </div>
+
+                            <p class="task-muted" id="taskCount">
+                                Consulting the records...
+                            </p>
+
+                            <div class="task-list" id="taskList">
+                                <p class="task-empty">
+                                    No records have been retrieved.
+                                </p>
+                            </div>
+                        </section>
+
+                        <section class="task-detail-panel" aria-live="polite">
+                            <div class="task-panel-heading">
+                                <h3>The Gewritu</h3>
+                                <span id="taskDetailStatus" class="task-status">
+                                    No Selection
+                                </span>
+                            </div>
+
+                            <div id="taskDetail">
+                                <p class="task-empty">
+                                    Select a task to inspect its progress,
+                                    logs, and result.
+                                </p>
+                            </div>
+                        </section>
+                    </div>
+                </section>
+
                 <div class="about" id="about">
                     <p>✧ HERE LIES THE DOMAIN OF HUSS ✧</p>
                     <p class="tiny">
@@ -104,22 +163,29 @@
                 <p class="tiny">Something watches.</p>
 
                 <div class="sticker large">
-                  <img src="/static/assets/1000009801-no-bg.png" alt="" style="width: 50px; height: 50">
-                  
+                    <img
+                        src="/static/assets/1000009801-no-bg.png"
+                        alt=""
+                        style="width: 50px; height: 50px"
+                    >
                 </div>
+
                 <div class="sticker">
-                  <img src="/static/assets/1000009805-no-bg.png" alt="" style="width: 50px; height: 50">
+                    <img
+                        src="/static/assets/1000009805-no-bg.png"
+                        alt=""
+                        style="width: 50px; height: 50px"
+                    >
                 </div>
-
             </aside>
-
         </main>
 
         <footer class="footer">
-            <div class="ornamental-border">❦ ❧ ♱ ❧ ❦ ❧ ♱ ❧ ❦ ❧ ♱ ❧ ❦</div>
+            <div class="ornamental-border">
+                ❦ ❧ ♱ ❧ ❦ ❧ ♱ ❧ ❦ ❧ ♱ ❧ ❦
+            </div>
             <p>MUHEHHEHEHEHEHHEHEHE.</p>
         </footer>
-
     </div>
 
     <script src="/static/app.js"></script>
