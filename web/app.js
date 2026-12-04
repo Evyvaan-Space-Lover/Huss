@@ -203,7 +203,7 @@ form.addEventListener("submit", async (event) => {
             content: fullReply
         });
 
-        setStatus(true, "ONLINE");
+        setStatus(true, "online");
 
     } catch (error) {
         replyElement.textContent =
@@ -337,7 +337,7 @@ async function loadTaskList() {
 
     } catch (error) {
         taskCount.textContent =
-            "THE RECORDS COULD NOT BE RETRIEVED";
+            "The Gewritu are lost";
 
         console.error("Huss task list error:", error);
 
@@ -428,7 +428,7 @@ async function loadTaskDetail(taskId) {
 
         result.textContent = task.result || (
             task.status === "running"
-                ? "Huss is working on this directive..."
+                ? "Huss is working on this bebod..."
                 : "No result has been recorded yet."
         );
 
@@ -436,7 +436,7 @@ async function loadTaskDetail(taskId) {
         taskDetail.appendChild(resultSection);
 
     } catch (error) {
-        taskDetailStatus.textContent = "UNAVAILABLE";
+        taskDetailStatus.textContent = "gone";
         taskDetail.textContent = error.message;
 
         console.error("Huss task detail error:", error);
@@ -453,7 +453,7 @@ if (taskForm) {
         if (!task || taskSubmit.disabled) return;
 
         taskSubmit.disabled = true;
-        taskSubmit.textContent = "SENDING...";
+        taskSubmit.textContent = "Yeeting the pigeon...";
 
         try {
             const response = await fetch(
@@ -475,7 +475,7 @@ if (taskForm) {
             if (!response.ok) {
                 throw new Error(
                     data.detail ||
-                    "Huss could not queue this directive."
+                    "Huss could not finish this bebod."
                 );
             }
 
@@ -495,13 +495,13 @@ if (taskForm) {
             taskDetail.textContent = error.message;
 
             console.error(
-                "Huss task creation error:",
+                "Huss bebod creation error:",
                 error
             );
 
         } finally {
             taskSubmit.disabled = false;
-            taskSubmit.textContent = "QUEUE DIRECTIVE ↗";
+            taskSubmit.textContent = "Queue Bebod";
         }
     });
 }
