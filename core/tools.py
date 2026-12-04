@@ -633,11 +633,15 @@ class ToolRegistry:
         return self.open_webpage({
             "url": url,
             "offset": offset,
-            "max_chars": length
-        })
-
+            "max_chars": length})
+    
     def execute(self, name, arguments):
         tool = self.tools.get(name)
 
         if not tool:
-            raise ValueError(f"Unavailable tool
+            raise ValueError(f"Unavailable tool: {name}")
+
+        if not isinstance(arguments, dict):
+            raise ValueError("Tool arguments must be a dictionary.")
+
+        return tool["function"](arguments)
