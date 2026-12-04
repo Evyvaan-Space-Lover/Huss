@@ -10,6 +10,9 @@ from core.tools import ToolRegistry
 from core.tasks import TaskManager
 
 
+from core.router import ModelRouter
+
+
 MAX_TOOL_STEPS = max(
     1,
     min(int(os.getenv("HUSS_MAX_TOOL_STEPS", "40")), 100)
@@ -33,15 +36,31 @@ TOOL_LIMITS = {
 class HussAgent:
 
     def __init__(self):
+        self.router = ModelRouter()
         self.client = OpenAI( api_key=API_KEY, base_url=BASE_URL,timeout=60.0)
 
         self.tools = ToolRegistry()
         self.tasks = TaskManager()
 
     def ask(self, messages):
-        response = self.client.chat.completions.create(model=PLANNER_MODEL, messages=messages, temperature=0.2, max_tokens=1800)
-
-        return (response.choices[0].message.content or "").strip()
+      selected_model = self.router.route(messages)
+    
+      print(
+          "Huss agent selected model:",
+          selected_model,
+          self.router.last_decision
+      )
+    
+      response = self.client.chat.completions.create(
+          model=selected_model,
+          messages=messages,
+          temperature=0.2,
+          max_tokens=1800
+      )
+    
+      return (
+          response.choices[0].message.content or ""
+      ).strip()
 
     def parse(self, raw):
 
