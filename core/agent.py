@@ -21,7 +21,12 @@ TOOL_LIMITS = {
     "search_project": 5,
     "web_search": 6,
     "open_webpage": 5,
-    "read_webpage_section": 8
+    "read_webpage_section": 8,
+    "create_file": 5,
+    "write_file": 5,
+    "replace_in_file": 8,
+    "create_directory": 5,
+    "browser_read": 5,
 }
 
 
@@ -268,6 +273,12 @@ OPERATING RULES:
 - You have at most {MAX_TOOL_STEPS} tool decisions.
 - Always use ordinary JSON quotation marks.
 - Return valid JSON without Markdown fences.
+- You may create and edit project files using workspace tools.
+- Read a file before editing it.
+- Never overwrite an existing file unless explicitly authorized.
+- Verify important file changes by reading the resulting file.
+- Browser rendering is optional; use open_webpage as a fallback.
+- Never claim a file was changed unless the tool confirms success.
 """
 
         checkpoint = task.get("checkpoint")
