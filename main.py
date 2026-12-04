@@ -34,11 +34,7 @@ async def lifespan(app):
 
 app = FastAPI(title="Huss", lifespan=lifespan)
 
-app.mount(
-    "/static",
-    StaticFiles(directory=str(WEB_DIR)),
-    name="static"
-)
+app.mount( "/static", StaticFiles(directory=str(WEB_DIR)), name="static")
 
 
 class ChatMessage(BaseModel):
@@ -66,8 +62,7 @@ TASK_PATTERNS = [
     rf"^\s*(?:huss[,!:]?\s*)?(?:please\s+)?(?:can you|could you|would you)\s+(?:please\s+)?(?:{VERB_PATTERN})\b",
     rf"^\s*(?:huss[,!:]?\s*)?(?:please\s+)?(?:i need you to|i want you to)\s+(?:{VERB_PATTERN})\b",
     rf"^\s*(?:huss[,!:]?\s*)?(?:please\s+)?(?:{VERB_PATTERN})\b",
-    rf"^\s*i(?:'d| would) like you to\s+(?:{VERB_PATTERN})\b"
-]
+    rf"^\s*i(?:'d| would) like you to\s+(?:{VERB_PATTERN})\b"]
 
 
 def detect_task_intent(message):
@@ -86,8 +81,7 @@ def detect_task_intent(message):
 def queued_response(task_id):
     message = (
         f"I've added that to my task queue. "
-        f"Task #{task_id} is now queued for execution."
-    )
+        f"Task #{task_id} is now queued for execution.")
 
     yield (
         "data: "
@@ -180,8 +174,7 @@ def save_memories(messages, completed):
 @app.post("/api/chat")
 def chat(
     request: ChatRequest,
-    background_tasks: BackgroundTasks
-):
+    background_tasks: BackgroundTasks):
     messages = []
 
     for message in request.messages:
@@ -216,9 +209,7 @@ def chat(
 
             worker.wake()
 
-            print(
-                f"Huss detected a task and queued task #{task['id']}"
-            )
+            print(f"Huss detected a task and queued task #{task['id']}")
 
             return StreamingResponse(
                 queued_response(task["id"]),
@@ -245,7 +236,8 @@ def chat(
         reply_parts = []
 
         try:
-            for token in ai.stream(messages):
+            for token in ai.stream(messages, task_context=tasks.recall_for_chat(latest_user_message)):
+              
                 reply_parts.append(token)
 
                 yield (

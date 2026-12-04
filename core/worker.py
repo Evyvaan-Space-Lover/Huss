@@ -1,5 +1,4 @@
 import threading
-import time
 
 from core.agent import HussAgent
 from core.tasks import TaskManager
@@ -16,6 +15,13 @@ class TaskWorker:
     def start(self):
         if self.thread and self.thread.is_alive():
             return
+
+        recovered = self.tasks.recover_interrupted()
+
+        if recovered:
+            print(
+                f"Huss recovered {recovered} interrupted task(s)."
+            )
 
         self.stop_event.clear()
 
@@ -44,12 +50,16 @@ class TaskWorker:
             task = self.tasks.claim_next()
 
             if task:
-                print(f"Huss executing task #{task['id']}")
+                print(
+                    f"Huss executing task #{task['id']}"
+                )
 
                 try:
                     self.agent.execute(task["id"])
+
                 except Exception as error:
                     print("Worker error:", repr(error))
+
                     self.tasks.fail(
                         task["id"],
                         "Unexpected worker error."
