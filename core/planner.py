@@ -7,24 +7,16 @@ from config import API_KEY, BASE_URL, PLANNER_MODEL
 
 class HussPlanner:
     def __init__(self):
-        self.client = OpenAI(
-            api_key=API_KEY,
-            base_url=BASE_URL,
-            timeout=45.0
-        )
+        self.client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0)
 
     def plan(self, task):
-        response = self.client.chat.completions.create(
-            model=PLANNER_MODEL,
-            temperature=0.2,
-            max_tokens=600,
-            messages=[
+        response = self.client.chat.completions.create(model=PLANNER_MODEL, temperature=0.2, max_tokens=800, messages=[
                 {
                     "role": "system",
                     "content": """
 You are Huss's task planning engine.
 
-Convert the user's request into a practical task plan.
+Create a practical plan for the user's objective.
 
 Return ONLY valid JSON:
 {
@@ -32,9 +24,9 @@ Return ONLY valid JSON:
     "steps": [
         {
             "id": 1,
-            "description": "A clear action",
+            "description": "A specific action",
             "status": "pending",
-            "requires": "Required capability or none"
+            "requires": "Required capability"
         }
     ],
     "required_tools": [],
@@ -43,12 +35,12 @@ Return ONLY valid JSON:
 }
 
 Rules:
-- Use 1 to 8 steps.
-- Keep steps specific and logical.
-- Never claim Huss has tools she does not have.
-- Do not execute anything.
-- Never invent completed work.
-- Explain impossible or unsafe requests in limitations.
+- Create 1-8 logical steps.
+- Consider research, communication, organisation,
+  calculations, programming and other general tasks.
+- Never claim unavailable capabilities.
+- Never claim anything has already been executed.
+- Do not execute the plan.
 """
                 },
                 {
@@ -65,7 +57,8 @@ Rules:
         raw = re.sub(
             r"^```(?:json)?\s*|\s*```$",
             "",
-            raw
+            raw,
+            flags=re.IGNORECASE
         )
 
         result = json.loads(raw)
@@ -76,7 +69,7 @@ Rules:
         if not isinstance(result.get("objective"), str):
             raise ValueError("Missing objective.")
 
-        steps = result.get("steps")
+        steps = result.get("steps", [])
 
         if not isinstance(steps, list):
             raise ValueError("Invalid steps.")

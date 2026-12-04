@@ -1,4 +1,3 @@
-
 const form = document.getElementById("chatForm");
 const input = document.getElementById("messageInput");
 const sendButton = document.getElementById("sendButton");
@@ -8,6 +7,11 @@ const statusText = document.getElementById("statusText");
 
 const history = [];
 let eyeAwakened = false;
+
+// Remove invisible Unicode formatting characters from API paths.
+function cleanApiPath(path) {
+    return path.replace(/[\u200B-\u200D\u2060\uFEFF]/g, "");
+}
 
 function awakenHuss() {
     if (eyeAwakened) return;
@@ -225,7 +229,6 @@ checkConnection();
 setInterval(checkConnection, 15000);
 
 
-
 const taskForm = document.getElementById("taskForm");
 const taskInput = document.getElementById("taskInput");
 const taskPriority = document.getElementById("taskPriority");
@@ -282,12 +285,18 @@ function makeTaskEntry(task) {
 
 async function loadTaskList() {
     if (taskRefreshInProgress) return;
+
     taskRefreshInProgress = true;
 
     try {
-        const response = await fetch("/api/tasks");
+        const response = await fetch(
+            cleanApiPath("/api/tasks")
+        );
+
         if (!response.ok) {
-            throw new Error("Could not retrieve the task queue.");
+            throw new Error(
+                `Could not retrieve task queue. HTTP ${response.status}`
+            );
         }
 
         const data = await response.json();
@@ -315,14 +324,21 @@ async function loadTaskList() {
             tasks.some(task => Number(task.id) === selectedTaskId)
         ) {
             await loadTaskDetail(selectedTaskId);
+
         } else if (selectedTaskId === null && tasks.length > 0) {
             selectedTaskId = Number(tasks[0].id);
+
             await loadTaskDetail(selectedTaskId);
-            taskList.replaceChildren(...tasks.map(makeTaskEntry));
+
+            taskList.replaceChildren(
+                ...tasks.map(makeTaskEntry)
+            );
         }
 
     } catch (error) {
-        taskCount.textContent = "THE RECORDS COULD NOT BE RETRIEVED";
+        taskCount.textContent =
+            "THE RECORDS COULD NOT BE RETRIEVED";
+
         console.error("Huss task list error:", error);
 
     } finally {
@@ -332,12 +348,18 @@ async function loadTaskList() {
 
 async function loadTaskDetail(taskId) {
     try {
-        const response = await fetch(`/api/tasks/${taskId}`);
+        const response = await fetch(
+            cleanApiPath(`/api/tasks/${taskId}`)
+        );
+
         if (!response.ok) {
-            throw new Error("Could not retrieve this task.");
+            throw new Error(
+                `Could not retrieve this task. HTTP ${response.status}`
+            );
         }
 
         const task = await response.json();
+
         taskDetail.replaceChildren();
 
         taskDetailStatus.className =
@@ -357,6 +379,7 @@ async function loadTaskDetail(taskId) {
 
         taskDetail.append(title, meta);
 
+        // Execution logs
         const logsSection = document.createElement("section");
         logsSection.className = "task-detail-section";
 
@@ -366,12 +389,15 @@ async function loadTaskDetail(taskId) {
         const logs = document.createElement("ol");
         logs.className = "task-log-list";
 
-        const entries = Array.isArray(task.logs) ? task.logs : [];
+        const entries = Array.isArray(task.logs)
+            ? task.logs
+            : [];
 
         if (entries.length === 0) {
             const item = document.createElement("li");
             item.textContent = "No execution entries yet.";
             logs.appendChild(item);
+
         } else {
             entries.forEach(entry => {
                 const item = document.createElement("li");
@@ -383,12 +409,15 @@ async function loadTaskDetail(taskId) {
         logsSection.append(logsHeading, logs);
         taskDetail.appendChild(logsSection);
 
+        // Task result
         const resultSection = document.createElement("section");
         resultSection.className = "task-detail-section";
 
         const resultHeading = document.createElement("h4");
         resultHeading.textContent =
-            task.status === "failed" ? "FAILURE REPORT" : "RESULT";
+            task.status === "failed"
+                ? "FAILURE REPORT"
+                : "RESULT";
 
         const result = document.createElement("div");
         result.className = "task-result";
@@ -409,37 +438,44 @@ async function loadTaskDetail(taskId) {
     } catch (error) {
         taskDetailStatus.textContent = "UNAVAILABLE";
         taskDetail.textContent = error.message;
+
         console.error("Huss task detail error:", error);
     }
 }
+
 
 if (taskForm) {
     taskForm.addEventListener("submit", async (event) => {
         event.preventDefault();
 
         const task = taskInput.value.trim();
+
         if (!task || taskSubmit.disabled) return;
 
         taskSubmit.disabled = true;
         taskSubmit.textContent = "SENDING...";
 
         try {
-            const response = await fetch("/api/tasks", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({
-                    task,
-                    priority: Number(taskPriority.value)
-                })
-            });
+            const response = await fetch(
+                cleanApiPath("/api/tasks"),
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        task,
+                        priority: Number(taskPriority.value)
+                    })
+                }
+            );
 
             const data = await response.json();
 
             if (!response.ok) {
                 throw new Error(
-                    data.detail || "Huss could not queue this directive."
+                    data.detail ||
+                    "Huss could not queue this directive."
                 );
             }
 
@@ -449,12 +485,19 @@ if (taskForm) {
             await loadTaskList();
             await loadTaskDetail(selectedTaskId);
 
-            setStatus(true, `TASK #${selectedTaskId} QUEUED`);
+            setStatus(
+                true,
+                `TASK #${selectedTaskId} QUEUED`
+            );
 
         } catch (error) {
             setStatus(false, "TASK ERROR");
             taskDetail.textContent = error.message;
-            console.error("Huss task creation error:", error);
+
+            console.error(
+                "Huss task creation error:",
+                error
+            );
 
         } finally {
             taskSubmit.disabled = false;
@@ -463,9 +506,14 @@ if (taskForm) {
     });
 }
 
+
 if (refreshTasksButton) {
-    refreshTasksButton.addEventListener("click", loadTaskList);
+    refreshTasksButton.addEventListener(
+        "click",
+        loadTaskList
+    );
 }
+
 
 if (taskList) {
     loadTaskList();
