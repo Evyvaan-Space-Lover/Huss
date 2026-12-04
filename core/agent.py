@@ -12,11 +12,10 @@ from core.tasks import TaskManager
 
 from core.router import ModelRouter
 
+from core.quota import (ensure_ai_available, is_quota_error, mark_quota_exhausted,)
 
-MAX_TOOL_STEPS = max(
-    1,
-    min(int(os.getenv("HUSS_MAX_TOOL_STEPS", "40")), 100)
-)
+
+MAX_TOOL_STEPS = max(1, min(int(os.getenv("HUSS_MAX_TOOL_STEPS", "40")), 100))
 
 TOOL_LIMITS = {
     "read_file": 8,
@@ -42,7 +41,10 @@ class HussAgent:
         self.tools = ToolRegistry()
         self.tasks = TaskManager()
 
+    
     def ask(self, messages):
+      ensure_ai_available()
+    
       selected_model = self.router.route(messages)
     
       print(
@@ -51,16 +53,23 @@ class HussAgent:
           self.router.last_decision
       )
     
-      response = self.client.chat.completions.create(
-          model=selected_model,
-          messages=messages,
-          temperature=0.2,
-          max_tokens=1800
-      )
+      try:
+          response = self.client.chat.completions.create(
+              model=selected_model,
+              messages=messages,
+              temperature=0.2,
+              max_tokens=1800
+          )
     
-      return (
-          response.choices[0].message.content or ""
-      ).strip()
+          return (
+              response.choices[0].message.content or ""
+          ).strip()
+    
+      except Exception as error:
+          if is_quota_error(error):
+              mark_quota_exhausted(error)
+    
+          raise
 
     def parse(self, raw):
 
@@ -572,3 +581,15 @@ OPERATING RULES:
                     + partial
                 )
             )
+  
+        if is_quota_error(error):
+          
+          mark_quota_exhausted(error)
+        
+          self.tasks.pause(
+              task_id,
+              "Paused because Hack Club AI returned HTTP 402. "
+              "The task checkpoint has been preserved."
+          )
+        
+          return

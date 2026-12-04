@@ -41,11 +41,29 @@ class TaskManager:
                     ALTER TABLE tasks
                     ADD COLUMN step_count INTEGER NOT NULL DEFAULT 0
                 """)
+    
+    def pause(self, task_id, reason):
+      with self.connect() as db:
+          db.execute(
+              """
+              UPDATE tasks
+              SET status = 'paused',
+                  result = ?,
+                  updated_at = CURRENT_TIMESTAMP
+              WHERE id = ?
+              """,
+              (str(reason)[:4000], task_id)
+          )
+    
+      self.add_log(task_id, "Task paused. Its checkpoint has been preserved.")
 
+  
     def connect(self):
-        db = sqlite3.connect(DB_PATH, timeout=20)
-        db.row_factory = sqlite3.Row
-        return db
+      
+      
+      db = sqlite3.connect(DB_PATH, timeout=20)
+      db.row_factory = sqlite3.Row
+      return db
 
     def _decode(self, row, include_checkpoint=False):
         if not row:
