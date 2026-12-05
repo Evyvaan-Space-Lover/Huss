@@ -27,7 +27,9 @@ class TaskManager:
 
             columns = {
                 row["name"]
-                for row in db.execute("PRAGMA table_info(tasks)").fetchall()
+                for row in db.execute(
+                    "PRAGMA table_info(tasks)"
+                ).fetchall()
             }
 
             if "checkpoint" not in columns:
@@ -41,42 +43,11 @@ class TaskManager:
                     ALTER TABLE tasks
                     ADD COLUMN step_count INTEGER NOT NULL DEFAULT 0
                 """)
-    
-    def resume_paused(self):
-        with self.connect() as db:
-            cursor = db.execute(
-                """
-                UPDATE tasks
-                SET status = 'queued',
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE status = 'paused'
-                """
-            )
 
-            return cursor.rowcount
-
-    def pause(self, task_id, reason):
-      with self.connect() as db:
-          db.execute(
-              """
-              UPDATE tasks
-              SET status = 'paused',
-                  result = ?,
-                  updated_at = CURRENT_TIMESTAMP
-              WHERE id = ?
-              """,
-              (str(reason)[:4000], task_id)
-          )
-    
-      self.add_log(task_id, "Task paused. Its checkpoint has been preserved.")
-
-  
     def connect(self):
-      
-      
-      db = sqlite3.connect(DB_PATH, timeout=20)
-      db.row_factory = sqlite3.Row
-      return db
+        db = sqlite3.connect(DB_PATH, timeout=20)
+        db.row_factory = sqlite3.Row
+        return db
 
     def _decode(self, row, include_checkpoint=False):
         if not row:
@@ -108,15 +79,18 @@ class TaskManager:
                 INSERT INTO tasks (title, priority)
                 VALUES (?, ?)
                 """,
-                (title, priority))
-
+                (title, priority)
+            )
             task_id = cursor.lastrowid
 
         return self.get(task_id)
 
     def get(self, task_id, include_checkpoint=False):
         with self.connect() as db:
-            row = db.execute("SELECT * FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            row = db.execute(
+                "SELECT * FROM tasks WHERE id = ?",
+                (task_id,)
+            ).fetchone()
 
         return self._decode(row, include_checkpoint)
 
@@ -128,12 +102,10 @@ class TaskManager:
                 ORDER BY id DESC
                 LIMIT ?
                 """,
-                (limit,)).fetchall()
+                (limit,)
+            ).fetchall()
 
-        return [
-            self._decode(row)
-            for row in rows
-        ]
+        return [self._decode(row) for row in rows]
 
     def claim_next(self):
         with self.connect() as db:
@@ -145,7 +117,8 @@ class TaskManager:
                 WHERE status = 'queued'
                 ORDER BY priority DESC, id ASC
                 LIMIT 1
-                """).fetchone()
+                """
+            ).fetchone()
 
             if not row:
                 return None
@@ -157,7 +130,7 @@ class TaskManager:
                 UPDATE tasks
                 SET status = 'running',
                     updated_at = CURRENT_TIMESTAMP
-                WHERE id = ?
+                WHERE id = ? AND status = 'queued'
                 """,
                 (task_id,)
             )
@@ -173,46 +146,68 @@ class TaskManager:
         with self.connect() as db:
             rows = db.execute(
                 """
-                SELECT id FROM tasks
+                SELECT id, logs FROM tasks
                 WHERE status = 'running'
                 """
             ).fetchall()
 
-            if not rows:
-                return 0
-
-            db.execute(
-                """
-                UPDATE tasks
-                SET status = 'queued',
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE status = 'running'
-                """
-            )
-
             for row in rows:
-                task_id = row["id"]
-
-                current = db.execute(
-                    "SELECT logs FROM tasks WHERE id = ?",
-                    (task_id,)
-                ).fetchone()
-
                 try:
-                    logs = json.loads(current["logs"] or "[]")
+                    logs = json.loads(row["logs"] or "[]")
                 except (ValueError, TypeError):
                     logs = []
 
                 logs.append(
-                    "Server restarted. Huss will resume from its last checkpoint."
+                    "Server restarted. Task returned to the queue; "
+                    "its last checkpoint was preserved."
                 )
 
                 db.execute(
-                    "UPDATE tasks SET logs = ? WHERE id = ?",
-                    (json.dumps(logs), task_id)
+                    """
+                    UPDATE tasks
+                    SET status = 'queued',
+                        logs = ?,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = ? AND status = 'running'
+                    """,
+                    (json.dumps(logs, ensure_ascii=False), row["id"])
                 )
 
             return len(rows)
+
+    def retry(self, task_id):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+
+            row = db.execute(
+                """
+                SELECT status FROM tasks
+                WHERE id = ?
+                """,
+                (task_id,)
+            ).fetchone()
+
+            if not row:
+                return None
+
+            if row["status"] not in ("paused", "failed"):
+                raise ValueError(
+                    "Only paused or failed tasks can be retried."
+                )
+
+            db.execute(
+          """
+          UPDATE tasks
+          SET status = 'queued',
+              step_count = 0,
+              updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+          """,
+          (task_id,))
+          
+        self.add_log(task_id, "Manual retry requested. Existing checkpoint preserved.")
+
+        return self.get(task_id)
 
     def save_checkpoint(self, task_id, messages, step_count):
         checkpoint = json.dumps(
@@ -253,8 +248,6 @@ class TaskManager:
                 logs = []
 
             logs.append(str(message)[:2000])
-
-            # Keep the database from accumulating unlimited logs.
             logs = logs[-500:]
 
             db.execute(
@@ -264,8 +257,26 @@ class TaskManager:
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """,
-                (json.dumps(logs), task_id)
+                (json.dumps(logs, ensure_ascii=False), task_id)
             )
+
+    def pause(self, task_id, reason):
+        with self.connect() as db:
+            db.execute(
+                """
+                UPDATE tasks
+                SET status = 'paused',
+                    result = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                (str(reason)[:12000], task_id)
+            )
+
+        self.add_log(
+            task_id,
+            "Task paused. Its checkpoint has been preserved."
+        )
 
     def complete(self, task_id, result):
         with self.connect() as db:
@@ -275,6 +286,7 @@ class TaskManager:
                 SET status = 'completed',
                     result = ?,
                     checkpoint = '',
+                    step_count = 0,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """,
@@ -291,14 +303,10 @@ class TaskManager:
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """,
-                (str(error)[:4000], task_id)
+                (str(error)[:12000], task_id)
             )
 
     def recall_for_chat(self, query="", limit=5):
-        """
-        Retrieve completed tasks for ordinary conversation.
-        Recent tasks are included even when the query is vague.
-        """
         with self.connect() as db:
             rows = db.execute(
                 """
@@ -344,10 +352,7 @@ class TaskManager:
             )
 
             score = len(query_words & words)
-
-            # Recent completed tasks receive a small relevance bonus.
             score += max(0, 3 - index) * 0.25
-
             scored.append((score, index, row))
 
         scored.sort(

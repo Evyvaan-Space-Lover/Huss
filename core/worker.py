@@ -26,8 +26,11 @@ class TaskWorker:
 
         self.stop_event.clear()
 
-        self.thread = threading.Thread(target=self.run, daemon=True, name="HussAgentWorker")
-
+        self.thread = threading.Thread(
+            target=self.run,
+            daemon=True,
+            name="HussAgentWorker"
+        )
         self.thread.start()
 
     def stop(self):
@@ -44,38 +47,30 @@ class TaskWorker:
         print("Huss background worker started.")
 
         while not self.stop_event.is_set():
-
             if quota_blocked():
                 self.wake_event.wait(timeout=10)
                 self.wake_event.clear()
                 continue
 
-            resumed = self.tasks.resume_paused()
-
-            if resumed:
-                print(
-                    f"Huss resumed {resumed} paused task(s)."
-                )
-
             task = self.tasks.claim_next()
 
             if task:
-                print(
-                    f"Huss executing task #{task['id']}"
-                )
+                task_id = task["id"]
+                print(f"Huss executing task #{task_id}")
 
                 try:
-                    self.agent.execute(task["id"])
+                    self.agent.execute(task_id)
 
                 except Exception as error:
                     print("Worker error:", repr(error))
 
-                    current = self.tasks.get(task["id"])
+                    current = self.tasks.get(task_id)
 
                     if current and current["status"] == "running":
                         self.tasks.fail(
-                            task["id"],
-                            "Unexpected worker error."
+                            task_id,
+                            "Unexpected worker error. "
+                            "The task checkpoint, if present, was preserved."
                         )
 
                 continue

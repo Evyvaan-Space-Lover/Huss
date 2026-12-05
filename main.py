@@ -1,3 +1,4 @@
+
 import json
 import re
 from pathlib import Path
@@ -13,7 +14,6 @@ from core.memory_manager import MemoryManager
 from core.planner import HussPlanner
 from core.tasks import TaskManager
 from core.worker import TaskWorker
-
 from core.quota import quota_status
 
 
@@ -37,7 +37,11 @@ async def lifespan(app):
 
 app = FastAPI(title="Huss", lifespan=lifespan)
 
-app.mount( "/static", StaticFiles(directory=str(WEB_DIR)), name="static")
+app.mount(
+    "/static",
+    StaticFiles(directory=str(WEB_DIR)),
+    name="static"
+)
 
 
 class ChatMessage(BaseModel):
@@ -57,19 +61,67 @@ class TaskRequest(BaseModel):
     task: str = Field(min_length=1, max_length=4000)
     priority: int = Field(default=50, ge=1, le=100)
 
-TASK_VERBS = ("inspect", "list", "summarize", "summarise", "analyze","analyse", "review","audit","check","fix","debug", "create", "build", "implement", "write", "generate", "research", "find", "compare", "calculate", "organize", "organise", "update", "modify", "refactor", "test", "scan", "search", "examine", "document", "design", "develop", "translate", "convert")
 
-VERB_PATTERN = "|".join(TASK_VERBS)
+TASK_VERBS = (
+    "inspect", "list", "summarize", "summarise",
+    "analyze", "analyse", "review", "audit", "check",
+    "fix", "debug", "create", "build", "implement",
+    "write", "generate", "research", "find", "compare",
+    "calculate", "organize", "organise", "update",
+    "modify", "refactor", "test", "scan", "search",
+    "examine", "document", "design", "develop",
+    "translate", "convert", "run", "execute",
+    "perform", "complete", "carry out", "investigate",
+    "verify", "evaluate", "summarise", "summarize"
+)
+
+VERB_PATTERN = "|".join(
+    re.escape(verb)
+    for verb in sorted(TASK_VERBS, key=len, reverse=True)
+)
 
 TASK_PATTERNS = [
-    rf"^\s*(?:huss[,!:]?\s*)?(?:please\s+)?(?:can you|could you|would you)\s+(?:please\s+)?(?:{VERB_PATTERN})\b",
-    rf"^\s*(?:huss[,!:]?\s*)?(?:please\s+)?(?:i need you to|i want you to)\s+(?:{VERB_PATTERN})\b",
-    rf"^\s*(?:huss[,!:]?\s*)?(?:please\s+)?(?:{VERB_PATTERN})\b",
-    rf"^\s*i(?:'d| would) like you to\s+(?:{VERB_PATTERN})\b"]
+    rf"^(?:please\s+)?(?:{VERB_PATTERN})\b",
+    rf"^(?:can you|could you|would you)\s+(?:please\s+)?(?:{VERB_PATTERN})\b",
+    rf"^(?:i need you to|i want you to)\s+(?:{VERB_PATTERN})\b",
+    rf"^i(?:'d| would) like you to\s+(?:{VERB_PATTERN})\b",
+    rf"^(?:task|directive|execute)\s*:\s*(?:{VERB_PATTERN})\b"
+]
+
+
+def normalize_task_prefix(message):
+    text = (message or "").strip()
+
+    # Remove a Markdown heading marker.
+    text = re.sub(
+        r"^\s{0,3}#{1,6}\s*",
+        "",
+        text,
+        count=1
+    )
+
+    # Remove issue/task numbering such as "#28 —".
+    text = re.sub(
+        r"^\s*#?\d+\s*(?:[-—:.)]\s*)",
+        "",
+        text,
+        count=1
+    )
+
+    # Remove common wrappers without changing the task body.
+    text = re.sub(
+        r"^\s*(?:huss[,!:]?\s*)",
+        "",
+        text,
+        count=1,
+        flags=re.IGNORECASE
+    )
+
+    return text.strip()
 
 
 def detect_task_intent(message):
-    text = message.strip()
+    text = normalize_task_prefix(message)
 
     if not text:
         return False
@@ -83,8 +135,9 @@ def detect_task_intent(message):
 
 def queued_response(task_id):
     message = (
-        f"I've added that to my task queue. "
-        f"Task #{task_id} is now queued for execution.")
+        "I've added that to my task queue. "
+        f"Task #{task_id} is now queued for execution."
+    )
 
     yield (
         "data: "
@@ -96,7 +149,6 @@ def queued_response(task_id):
     )
 
     yield "data: [DONE]\n\n"
-
 
 
 @app.get("/")
@@ -162,6 +214,36 @@ def get_task(task_id: int):
     return task
 
 
+@app.post("/api/tasks/{task_id}/retry")
+def retry_task(task_id: int):
+    try:
+        task = tasks.retry(task_id)
+
+        if not task:
+            raise HTTPException(
+                status_code=404,
+                detail="Task not found."
+            )
+
+        worker.wake()
+        return task
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=409,
+            detail=str(error)
+        )
+
+    except HTTPException:
+        raise
+
+    except Exception as error:
+        print("Task retry error:", repr(error))
+        raise HTTPException(
+            status_code=500,
+            detail="Huss could not retry this task."
+        )
+
 
 def save_memories(messages, completed):
     if not completed["done"]:
@@ -173,18 +255,18 @@ def save_memories(messages, completed):
         print("Memory extraction failed:", repr(error))
 
 
-
 @app.post("/api/chat")
 def chat(
     request: ChatRequest,
-    background_tasks: BackgroundTasks):
+    background_tasks: BackgroundTasks
+):
     messages = []
 
     for message in request.messages:
         if message.role not in ("user", "assistant"):
             raise HTTPException(
                 status_code=400,
-                detail="Invalid message role"
+                detail="Invalid message role."
             )
 
         messages.append({
@@ -192,7 +274,6 @@ def chat(
             "content": message.content
         })
 
-    # Check only the newest user message.
     latest_user_message = next(
         (
             message["content"]
@@ -202,7 +283,6 @@ def chat(
         ""
     )
 
-    # Explicit task requests go to the background agent.
     if detect_task_intent(latest_user_message):
         try:
             task = tasks.create(
@@ -212,7 +292,9 @@ def chat(
 
             worker.wake()
 
-            print(f"Huss detected a task and queued task #{task['id']}")
+            print(
+                f"Huss detected a task and queued task #{task['id']}"
+            )
 
             return StreamingResponse(
                 queued_response(task["id"]),
@@ -225,13 +307,11 @@ def chat(
 
         except Exception as error:
             print("Automatic task creation error:", repr(error))
-
             raise HTTPException(
                 status_code=500,
                 detail="Huss could not queue that task."
             )
 
-    # Otherwise, continue ordinary conversation.
     conversation_for_memory = list(messages)
     completed = {"done": False}
 
@@ -239,8 +319,12 @@ def chat(
         reply_parts = []
 
         try:
-            for token in ai.stream(messages, task_context=tasks.recall_for_chat(latest_user_message)):
-              
+            for token in ai.stream(
+                messages,
+                task_context=tasks.recall_for_chat(
+                    latest_user_message
+                )
+            ):
                 reply_parts.append(token)
 
                 yield (
@@ -259,7 +343,6 @@ def chat(
                     "role": "assistant",
                     "content": answer
                 })
-
                 completed["done"] = True
 
             yield "data: [DONE]\n\n"
@@ -292,7 +375,6 @@ def chat(
     )
 
 
-#why cant all the ai models just be for free bro
 @app.get("/api/quota")
 def get_quota():
     return quota_status()

@@ -379,6 +379,41 @@ async function loadTaskDetail(taskId) {
 
         taskDetail.append(title, meta);
 
+        if (task.status === "failed" || task.status === "paused") {
+    const retryButton = document.createElement("button");
+    retryButton.type = "button";
+    retryButton.className = "task-retry-button";
+    retryButton.textContent = "RETRY TASK";
+
+    retryButton.addEventListener("click", async () => {
+        retryButton.disabled = true;
+        retryButton.textContent = "QUEUING...";
+
+        try {
+            const response = await fetch(
+                cleanApiPath(`/api/tasks/${task.id}/retry`),
+                { method: "POST" }
+            );
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.detail || "Retry failed.");
+            }
+
+            selectedTaskId = Number(data.id);
+            await loadTaskList();
+            await loadTaskDetail(selectedTaskId);
+        } catch (error) {
+            retryButton.disabled = false;
+            retryButton.textContent = "RETRY FAILED";
+            console.error("Task retry error:", error);
+        }
+    });
+
+    taskDetail.appendChild(retryButton);
+        }
+
         // Execution logs
         const logsSection = document.createElement("section");
         logsSection.className = "task-detail-section";
