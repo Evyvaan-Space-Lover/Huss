@@ -2,6 +2,7 @@ import threading
 
 from core.agent import HussAgent
 from core.tasks import TaskManager
+from core.quota import quota_blocked
 
 
 class TaskWorker:
@@ -25,11 +26,7 @@ class TaskWorker:
 
         self.stop_event.clear()
 
-        self.thread = threading.Thread(
-            target=self.run,
-            daemon=True,
-            name="HussAgentWorker"
-        )
+        self.thread = threading.Thread(target=self.run, daemon=True, name="HussAgentWorker")
 
         self.thread.start()
 
@@ -47,6 +44,19 @@ class TaskWorker:
         print("Huss background worker started.")
 
         while not self.stop_event.is_set():
+
+            if quota_blocked():
+                self.wake_event.wait(timeout=10)
+                self.wake_event.clear()
+                continue
+
+            resumed = self.tasks.resume_paused()
+
+            if resumed:
+                print(
+                    f"Huss resumed {resumed} paused task(s)."
+                )
+
             task = self.tasks.claim_next()
 
             if task:
@@ -60,10 +70,13 @@ class TaskWorker:
                 except Exception as error:
                     print("Worker error:", repr(error))
 
-                    self.tasks.fail(
-                        task["id"],
-                        "Unexpected worker error."
-                    )
+                    current = self.tasks.get(task["id"])
+
+                    if current and current["status"] == "running":
+                        self.tasks.fail(
+                            task["id"],
+                            "Unexpected worker error."
+                        )
 
                 continue
 

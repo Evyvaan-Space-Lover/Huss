@@ -558,7 +558,8 @@ OPERATING RULES:
                     + partial
                 )
             )
-
+        
+        
         except Exception as error:
 
             print(
@@ -568,28 +569,28 @@ OPERATING RULES:
 
             partial = self.partial_result(messages)
 
-            self.tasks.add_log(
-                task_id,
-                f"Execution failed: {str(error)[:300]}"
-            )
+            if is_quota_error(error):
+                mark_quota_exhausted(error)
 
-            self.tasks.fail(
-                task_id,
+                self.tasks.pause(
+                    task_id,
+                    (
+                        "Paused because Hack Club AI returned "
+                        "HTTP 402. Checkpoint preserved.\n\n"
+                        "Partial work:\n"
+                        + partial
+                    )
+                )
+
+                self.tasks.add_log(task_id, "AI quota exhausted. Task paused safely.")
+
+                return
+
+            self.tasks.add_log(task_id, f"Execution failed: {str(error)[:300]}")
+
+            self.tasks.fail(task_id,
                 (
                     f"Execution error: {str(error)[:500]}"
                     "\n\nPartial work:\n"
                     + partial
-                )
-            )
-  
-        if is_quota_error(error):
-          
-          mark_quota_exhausted(error)
-        
-          self.tasks.pause(
-              task_id,
-              "Paused because Hack Club AI returned HTTP 402. "
-              "The task checkpoint has been preserved."
-          )
-        
-          return
+                ))

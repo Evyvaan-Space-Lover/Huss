@@ -14,6 +14,9 @@ from core.planner import HussPlanner
 from core.tasks import TaskManager
 from core.worker import TaskWorker
 
+from core.quota import quota_status
+
+
 BASE_DIR = Path(__file__).resolve().parent
 WEB_DIR = BASE_DIR / "web"
 
@@ -287,3 +290,9 @@ def chat(
         },
         background=background_tasks
     )
+
+
+#why cant all the ai models just be for free bro
+@app.get("/api/quota")
+def get_quota():
+    return quota_status()

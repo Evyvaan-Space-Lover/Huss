@@ -42,6 +42,20 @@ class TaskManager:
                     ADD COLUMN step_count INTEGER NOT NULL DEFAULT 0
                 """)
     
+    def resume_paused(self):
+        with self.connect() as db:
+            cursor = db.execute(
+                """
+                UPDATE tasks
+                SET status = 'queued',
+                    result = '',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE status = 'paused'
+                """
+            )
+
+            return cursor.rowcount
+
     def pause(self, task_id, reason):
       with self.connect() as db:
           db.execute(

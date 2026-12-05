@@ -6,18 +6,23 @@ from config import API_KEY, BASE_URL
 from core.memory import Memory
 from core.router import ModelRouter
 from core.tools import ToolRegistry
+from core.quota import ensure_ai_available, is_quota_error, mark_quota_exhausted
 
 
 class HussAI:
     def __init__(self):
-        self.client = OpenAI( api_key=API_KEY,  base_url=BASE_URL, timeout=60.0)
+        self.client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=60.0,max_retries=0,)
 
         self.memory = Memory()
         self.router = ModelRouter()
         self.tools = ToolRegistry()
 
     def stream(self, messages, task_context=None):
+        ensure_ai_available()
+
         selected_model = self.router.route(messages)
+
+        ensure_ai_available()
 
         print(f"Huss selected model: {selected_model}")
 
@@ -25,14 +30,9 @@ class HussAI:
 
         memory_context = "\n".join(
             f"- [{m['category']}] {m['content']}"
-            for m in memories
-        )
+            for m in memories)
 
-        capabilities = json.dumps(
-            self.tools.available_tools(),
-            ensure_ascii=False,
-            indent=2
-        )
+        capabilities = json.dumps(self.tools.available_tools(), ensure_ascii=False, indent=2)
 
         task_context = task_context or []
 
@@ -46,7 +46,9 @@ class HussAI:
         )
 
         if not task_history:
-            task_history = "No relevant completed tasks were retrieved."
+            task_history = (
+                "No relevant completed tasks were retrieved."
+            )
 
         system_message = {
             "role": "system",
@@ -110,15 +112,19 @@ CONVERSATION RULES:
 """
         }
 
-        stream = self.client.chat.completions.create(
-            model=selected_model,
-            messages=[system_message] + messages,
-            temperature=0.8,
-            max_tokens=900,
-            stream=True
-        )
+        stream = None
 
         try:
+            ensure_ai_available()
+
+            stream = self.client.chat.completions.create(
+                model=selected_model,
+                messages=[system_message] + messages,
+                temperature=0.8,
+                max_tokens=900,
+                stream=True
+            )
+
             for chunk in stream:
                 if not chunk.choices:
                     continue
@@ -128,5 +134,12 @@ CONVERSATION RULES:
                 if token:
                     yield token
 
+        except Exception as error:
+            if is_quota_error(error):
+                mark_quota_exhausted(error)
+
+            raise
+
         finally:
-            stream.close()
+            if stream is not None:
+                stream.close()

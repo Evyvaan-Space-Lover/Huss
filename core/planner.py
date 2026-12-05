@@ -2,18 +2,118 @@ import json
 import re
 
 from openai import OpenAI
+
 from config import API_KEY, BASE_URL, PLANNER_MODEL
+
+from core.quota import (
+    ensure_ai_available,
+    is_quota_error,
+    mark_quota_exhausted,
+)
 
 
 class HussPlanner:
+
     def __init__(self):
-        self.client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0)
+        self.client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0,max_retries=0,
+        )
+
+    def parse_response(self, content):
+        raw = (content or "").strip()
+
+        raw = re.sub(
+            r"^```(?:json)?\s*|\s*```$",
+            "",
+            raw,
+            flags=re.IGNORECASE,
+        ).strip()
+
+        result = json.loads(raw)
+
+        if not isinstance(result, dict):
+            raise ValueError(
+                "Invalid planner response."
+            )
+
+        return result
+
+    def validate_plan(self, result):
+
+        objective = result.get("objective")
+
+        if not isinstance(objective, str) or not objective.strip():
+            raise ValueError(
+                "Planner response is missing an objective."
+            )
+
+        steps = result.get("steps", [])
+
+        if not isinstance(steps, list):
+            raise ValueError(
+                "Planner returned invalid steps."
+            )
+
+        clean_steps = []
+
+        for index, step in enumerate(steps[:8], start=1):
+            if not isinstance(step, dict):
+                continue
+
+            description = step.get("description", "")
+            requires = step.get("requires", "none")
+
+            if not isinstance(description, str):
+                continue
+
+            clean_steps.append({
+                "id": index,
+                "description": description[:500],
+                "status": "pending",
+                "requires": str(requires)[:200],
+            })
+
+        tools = result.get("required_tools", [])
+        limitations = result.get("limitations", [])
+
+        if not isinstance(tools, list):
+            tools = []
+
+        if not isinstance(limitations, list):
+            limitations = []
+
+        return {
+            "objective": objective.strip()[:1000],
+            "steps": clean_steps,
+            "required_tools": [
+                str(item)[:200]
+                for item in tools[:10]
+            ],
+            "limitations": [
+                str(item)[:500]
+                for item in limitations[:10]
+            ],
+            # Planning never means execution.
+            "executable": False,
+        }
 
     def plan(self, task):
-        response = self.client.chat.completions.create(model=PLANNER_MODEL, temperature=0.2, max_tokens=800, messages=[
-                {
-                    "role": "system",
-                    "content": """
+
+        if not isinstance(task, str) or not task.strip():
+            raise ValueError(
+                "A non-empty task description is required."
+            )
+
+        ensure_ai_available()
+
+        try:
+            response = self.client.chat.completions.create(
+                model=PLANNER_MODEL,
+                temperature=0.2,
+                max_tokens=800,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": """
 You are Huss's task planning engine.
 
 Create a practical plan for the user's objective.
@@ -42,72 +142,30 @@ Rules:
 - Never claim anything has already been executed.
 - Do not execute the plan.
 """
-                },
-                {
-                    "role": "user",
-                    "content": task
-                }
-            ]
-        )
+                    },
+                    {
+                        "role": "user",
+                        "content": task.strip(),
+                    },
+                ],
+            )
 
-        raw = (
-            response.choices[0].message.content or ""
-        ).strip()
+            content = (
+                response.choices[0].message.content or ""
+            )
 
-        raw = re.sub(
-            r"^```(?:json)?\s*|\s*```$",
-            "",
-            raw,
-            flags=re.IGNORECASE
-        )
+            result = self.parse_response(content)
 
-        result = json.loads(raw)
+            return self.validate_plan(result)
 
-        if not isinstance(result, dict):
-            raise ValueError("Invalid planner response.")
+        except Exception as error:
 
-        if not isinstance(result.get("objective"), str):
-            raise ValueError("Missing objective.")
+            if is_quota_error(error):
+                mark_quota_exhausted(error)
 
-        steps = result.get("steps", [])
+            print(
+                "Huss planner error:",
+                repr(error)
+            )
 
-        if not isinstance(steps, list):
-            raise ValueError("Invalid steps.")
-
-        clean_steps = []
-
-        for index, step in enumerate(steps[:8], start=1):
-            if not isinstance(step, dict):
-                continue
-
-            clean_steps.append({
-                "id": index,
-                "description": str(
-                    step.get("description", "")
-                )[:500],
-                "status": "pending",
-                "requires": str(
-                    step.get("requires", "none")
-                )[:200]
-            })
-
-        tools = result.get("required_tools", [])
-        limitations = result.get("limitations", [])
-
-        if not isinstance(tools, list):
-            tools = []
-
-        if not isinstance(limitations, list):
-            limitations = []
-
-        return {
-            "objective": result["objective"][:1000],
-            "steps": clean_steps,
-            "required_tools": [
-                str(item)[:200] for item in tools[:10]
-            ],
-            "limitations": [
-                str(item)[:500] for item in limitations[:10]
-            ],
-            "executable": False
-        }
+            raise

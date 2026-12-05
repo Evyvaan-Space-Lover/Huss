@@ -1,44 +1,73 @@
-from core.memory import Memory
-from openai import OpenAI
-from config import API_KEY, BASE_URL, MEMORY_MODEL
-
 import json
 import re
 
+from openai import OpenAI
+
+from core.memory import Memory
+from core.quota import (ensure_ai_available,is_quota_error,mark_quota_exhausted,QuotaExhausted,)
+from config import API_KEY, BASE_URL, MEMORY_MODEL
+
 
 class MemoryManager:
-    ALLOWED_CATEGORIES = {
-        "preference",
-        "project",
-        "decision"
-    }
+    ALLOWED_CATEGORIES = {"preference","project","decision",}
 
     def __init__(self):
         self.memory = Memory()
-        self.client = OpenAI(
-            api_key=API_KEY,
-            base_url=BASE_URL,
-            timeout=30.0
+
+        self.client = OpenAI(api_key=API_KEY, base_url=BASE_URL,timeout=30.0,max_retries=0,
         )
 
     def normalize(self, text):
-        return re.sub(r"\s+", " ", text.strip().lower())
+        return re.sub(
+            r"\s+",
+            " ",
+            text.strip().lower()
+        )
+
+    def parse_response(self, content):
+        content = (content or "").strip()
+
+        content = re.sub(
+            r"^```(?:json)?\s*|\s*```$",
+            "",
+            content,
+            flags=re.IGNORECASE,
+        ).strip()
+
+        result = json.loads(content)
+
+        if not isinstance(result, list):
+            raise ValueError(
+                "Memory response must be a JSON list."
+            )
+
+        return result
 
     def extract(self, messages):
+        if not isinstance(messages, list):
+            return
+
         user_messages = [
-            message for message in messages
-            if message.get("role") == "user"
+            message
+            for message in messages
+            if isinstance(message, dict)
+            and message.get("role") == "user"
+            and isinstance(message.get("content"), str)
+            and message["content"].strip()
         ]
 
         if not user_messages:
             return
 
-        response = self.client.chat.completions.create(
-            model=MEMORY_MODEL,
-            messages=[
-                {
-                    "role": "system",
-                    "content": """
+        try:
+            ensure_ai_available()
+
+            response = self.client.chat.completions.create(
+                model=MEMORY_MODEL,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": """
 You are Huss's memory extraction system.
 
 Extract useful, explicit, long-term information.
@@ -66,31 +95,31 @@ Return ONLY valid JSON:
 
 Return [] if nothing qualifies.
 """
-                },
-                {
-                    "role": "user",
-                    "content": json.dumps(
-                        user_messages,
-                        ensure_ascii=False
-                    )
-                }
-            ],
-            temperature=0.1,
-            max_tokens=400
-        )
+                    },
+                    {
+                        "role": "user",
+                        "content": json.dumps(
+                            user_messages,
+                            ensure_ascii=False,
+                        ),
+                    },
+                ],
+                temperature=0.1,
+                max_tokens=400,
+            )
 
-        try:
-            extracted = json.loads(
+            content = (
                 response.choices[0].message.content or "[]"
             )
 
-            if not isinstance(extracted, list):
-                return
+            extracted = self.parse_response(content)
 
             existing = {
                 self.normalize(memory["content"])
                 for memory in self.memory.recall(limit=1000)
             }
+
+            saved = 0
 
             for item in extracted:
                 if not isinstance(item, dict):
@@ -121,9 +150,36 @@ Return [] if nothing qualifies.
 
                 self.memory.remember(category, content)
                 existing.add(normalized)
+                saved += 1
 
-        except (json.JSONDecodeError, TypeError, AttributeError):
-            print("Memory extraction returned invalid data.")
+            if saved:
+                print(
+                    f"Huss memory: saved {saved} new memories."
+                )
+
+            return saved
+
+        except QuotaExhausted as error:
+            print(
+                "Huss memory extraction skipped:",
+                str(error)
+            )
+            return 0
 
         except Exception as error:
-            print("Memory extraction failed:", repr(error))
+            if is_quota_error(error):
+                mark_quota_exhausted(error)
+
+                print(
+                    "Huss memory extraction stopped: "
+                    "AI quota exhausted."
+                )
+
+                return 0
+
+            print(
+                "Memory extraction failed:",
+                repr(error)
+            )
+
+            return 0

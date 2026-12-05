@@ -8,6 +8,8 @@ from openai import OpenAI
 from config import (API_KEY,BASE_URL, CHAT_MODEL,PLANNER_MODEL,CODE_MODEL,MEMORY_MODEL,)
 
 
+from core.quota import (ensure_ai_available, is_quota_error,mark_quota_exhausted,quota_blocked,)
+
 class ModelRouter:
     def __init__(self):
         self.routes = {
@@ -164,6 +166,12 @@ class ModelRouter:
         raise ValueError("Classifier did not return valid JSON.")
 
     def _classify_with_model(self, state):
+
+
+        ensure_ai_available()
+
+
+      
         conversation = "\n\n".join(
             f"{message['role'].upper()}: {message['content']}"
             for message in state
@@ -324,22 +332,28 @@ Do not include Markdown fences.
             return self.routes[decision["route"]]
 
         except Exception as error:
-            # A failed classification must never stop Huss.
-            local_decision = {
-                "route": "chat",
-                "confidence": 0.50,
-                "complexity": "unknown",
-                "source": "fallback",
-                "reason": str(error)[:250],
-            }
+            if is_quota_error(error):
+                mark_quota_exhausted(error)
+
+            local_decision = self._local_decision(state)
+
+            if local_decision is None:
+                local_decision = {
+                    "route": "chat",
+                    "confidence": 0.50,
+                    "complexity": "unknown",
+                    "source": "local-fallback",
+                }
+
+            local_decision["reason"] = str(error)[:250]
 
             self._remember(key, local_decision)
             self.last_decision = local_decision
 
             print(
                 "Huss classifier unavailable; "
-                "using chat fallback:",
-                str(error)[:250]
+                "using local fallback:",
+                local_decision
             )
 
-            return self.routes["chat"]
+            return self.routes[local_decision["route"]]
