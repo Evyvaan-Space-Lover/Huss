@@ -15,6 +15,11 @@ from io import BytesIO
 from pathlib import Path
 
 
+import os
+import tempfile
+import tempfile
+import tempfile
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 BLOCKED_PARTS = { ".git", "__pycache__", ".env", "data", ".venv", "venv", "node_modules"}
@@ -358,50 +363,89 @@ class ToolRegistry:
             "bytes_written": len(content.encode("utf-8"))
         }
 
+  
     def write_file(self, arguments):
-        relative = arguments.get("path")
-        content = arguments.get("content")
-        overwrite = arguments.get("overwrite", False)
-
-        if not isinstance(relative, str):
-            raise ValueError("A file path is required.")
-
-        if not isinstance(content, str):
-            raise ValueError("File content must be text.")
-
-        if not isinstance(overwrite, bool):
-            raise ValueError("overwrite must be true or false.")
-
-        if len(content.encode("utf-8")) > MAX_WRITE_SIZE:
-            raise ValueError("File exceeds the 100 KB limit.")
-
-        path = self.validate_write_path(relative)
-
-        if path.exists() and not overwrite:
-            raise FileExistsError(
-                "File exists. Set overwrite=true to replace it."
-            )
-
-        path.parent.mkdir(parents=True, exist_ok=True)
-
-        temporary = path.with_name(path.name + ".huss-tmp")
-
-        try:
-            with temporary.open("w", encoding="utf-8") as file:
-                file.write(content)
-                file.flush()
-
-            temporary.replace(path)
-
-        finally:
-            if temporary.exists():
-                temporary.unlink()
-
-        return {
-            "success": True,
-            "path": str(path.relative_to(BASE_DIR)),
-            "bytes_written": len(content.encode("utf-8"))
-        }
+      relative = arguments.get("path")
+      content = arguments.get("content")
+      overwrite = arguments.get("overwrite", False)
+    
+      if not isinstance(relative, str) or not relative:
+          raise ValueError("A file path is required.")
+    
+    
+      if not isinstance(content, str):
+          raise ValueError("File content must be text.")
+    
+      if not isinstance(overwrite, bool):
+          raise ValueError("overwrite must be true or false.")
+    
+      encoded = content.encode("utf-8")
+    
+      if len(encoded) > MAX_WRITE_SIZE:
+          raise ValueError("File exceeds the 100 KB limit.")
+    
+      path = self.validate_write_path(relative)
+    
+      if path.exists() and not overwrite:
+          raise FileExistsError(
+              "File exists. Set overwrite=true to replace it."
+          )
+    
+      path.parent.mkdir(parents=True, exist_ok=True)
+    
+      # Revalidate after creating parent directories.
+      path = self.validate_write_path(relative)
+    
+      if path.exists() and not overwrite:
+          raise FileExistsError(
+              "File exists. Set overwrite=true to replace it."
+          )
+    
+      fd = None
+      temporary_name = None
+    
+      try:
+          # mkstemp creates a unique file exclusively in the
+          # destination directory. It cannot follow a pre-existing
+          # predictable temporary-file symlink.
+          fd, temporary_name = tempfile.mkstemp(
+              prefix=".huss-write-",
+              suffix=".tmp",
+              dir=str(path.parent)
+          )
+    
+          with os.fdopen(fd, "w", encoding="utf-8") as file:
+              fd = None
+              file.write(content)
+              file.flush()
+              os.fsync(file.fileno())
+    
+          # Recheck the destination immediately before replacement.
+          path = self.validate_write_path(relative)
+    
+          if path.exists() and not overwrite:
+              raise FileExistsError(
+                  "File exists. Set overwrite=true to replace it."
+              )
+    
+          os.replace(temporary_name, path)
+          temporary_name = None
+    
+      finally:
+          if fd is not None:
+              os.close(fd)
+    
+          if temporary_name is not None:
+              try:
+                  os.unlink(temporary_name)
+              except FileNotFoundError:
+                  pass
+    
+      return {
+          "success": True,
+          "path": str(path.resolve().relative_to(Path(BASE_DIR).resolve())),
+          "bytes_written": len(encoded)
+      }
 
     def replace_in_file(self, arguments):
         relative = arguments.get("path")

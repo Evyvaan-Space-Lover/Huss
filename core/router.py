@@ -92,37 +92,51 @@ class ModelRouter:
 
         return relevant[-8:]
 
+    
     def _cache_key(self, state):
-        latest_user = ""
-
-        for message in reversed(state):
-            if message["role"] == "user":
-                latest_user = message["content"]
-                break
-
-        # Agent tool cycles retain the same original user request.
-        # Chat requests get a distinct key for each new message.
-        normalized = re.sub(r"\s+", " ", latest_user.lower()).strip()
-
-        return normalized[:3000]
-
+        # Include recent conversation context so identical short
+        # messages in different conversations don't share a route.
+        context = state[-6:]
+  
+        serialized = json.dumps(
+            context,
+            ensure_ascii=False,
+            sort_keys=True
+        )
+  
+        import hashlib
+  
+        return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+      
     def _local_decision(self, state):
-        text = " ".join(
-            message["content"]
-            for message in state
-            if message["role"] == "user"
-        ).lower()
-
+      
+        # Local classification only considers the latest user request.
+        # Earlier messages remain available to the model classifier
+        # when the latest request depends on conversational context.
+        latest_user = next(
+            (
+                message["content"]
+                for message in reversed(state)
+                if message["role"] == "user"
+            ),
+            ""
+        )
+  
+        text = latest_user.lower()
+  
+        if not text.strip():
+            return None
+  
         code_score = sum(
             1 for pattern in self.code_patterns
             if re.search(pattern, text)
         )
-
+  
         planning_score = sum(
             1 for pattern in self.planning_patterns
             if re.search(pattern, text)
         )
-
+  
         if code_score > planning_score and code_score >= 2:
             return {
                 "route": "coding",
@@ -130,7 +144,7 @@ class ModelRouter:
                 "complexity": "unknown",
                 "source": "local",
             }
-
+  
         if planning_score > code_score and planning_score >= 2:
             return {
                 "route": "planning",
@@ -138,7 +152,7 @@ class ModelRouter:
                 "complexity": "unknown",
                 "source": "local",
             }
-
+  
         return None
 
     def _parse_json(self, content):

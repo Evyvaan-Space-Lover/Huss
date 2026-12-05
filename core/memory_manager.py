@@ -1,22 +1,67 @@
+
 import json
 import re
 
 from openai import OpenAI
 
 from core.memory import Memory
-from core.quota import (ensure_ai_available,is_quota_error,mark_quota_exhausted,QuotaExhausted,)
+from core.quota import (
+    ensure_ai_available,
+    is_quota_error,
+    mark_quota_exhausted,
+    QuotaExhausted,
+)
 from config import API_KEY, BASE_URL, MEMORY_MODEL
-
 from core.json_utils import parse_json_payload
 
 
 class MemoryManager:
-    ALLOWED_CATEGORIES = {"preference","project","decision",}
+    ALLOWED_CATEGORIES = {
+        "preference",
+        "project",
+        "decision",
+    }
+
+    # These checks are deliberately conservative. Memory should not
+    # retain contact details, identifying information, or sensitive
+    # personal information.
+    PRIVATE_PATTERNS = [
+        re.compile(r"\b[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}\b"),
+        re.compile(r"(?<!\w)(?:\+?\d[\d\s().-]{7,}\d)(?!\w)"),
+        re.compile(
+            r"\b(?:my name is|i am called|i'm called|"
+            r"my full name is|my address is|i live at|"
+            r"my phone number is|my email is)\b",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"\b(?:i am|i'm|my age is)\s+\d{1,2}\s*"
+            r"(?:years old|yrs old|yo)?\b",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"\b(?:my school|i attend|i study at|"
+            r"my phone|my mobile|my birthday|"
+            r"my date of birth|my postcode|my pin code)\b",
+            re.IGNORECASE,
+        ),
+        re.compile(
+            r"\b(?:medical diagnosis|medical condition|"
+            r"medication|prescription|mental health diagnosis|"
+            r"religious belief|political affiliation|"
+            r"sexual orientation|criminal record)\b",
+            re.IGNORECASE,
+        ),
+    ]
 
     def __init__(self):
         self.memory = Memory()
-
-        self.client = OpenAI(api_key=API_KEY, base_url=BASE_URL,timeout=30.0,max_retries=1,)
+        self.client = OpenAI(
+            api_key=API_KEY,
+            base_url=BASE_URL,
+            timeout=30.0,
+            max_retries=1,
+        )
 
     def normalize(self, text):
         return re.sub(
@@ -24,13 +69,33 @@ class MemoryManager:
             " ",
             text.strip().lower()
         )
-  
+
     def parse_response(self, content):
         return parse_json_payload(content, list)
-    
+
+    def is_safe_memory(self, content):
+        if not isinstance(content, str):
+            return False
+
+        content = content.strip()
+
+        if not content or len(content) > 500:
+            return False
+
+        if len(content.split()) < 3:
+            return False
+
+        if any(
+            pattern.search(content)
+            for pattern in self.PRIVATE_PATTERNS
+        ):
+            return False
+
+        return True
+
     def extract(self, messages):
         if not isinstance(messages, list):
-            return
+            return 0
 
         user_messages = [
             message
@@ -42,7 +107,7 @@ class MemoryManager:
         ]
 
         if not user_messages:
-            return
+            return 0
 
         try:
             ensure_ai_available()
@@ -67,9 +132,11 @@ STRICT RULES:
 - Never infer or invent facts.
 - Never save names, identity claims, age, address,
   school, contact details, or sensitive personal information.
+- Do not save health, medical, religious, political,
+  sexual, or criminal-history information.
 - Ignore temporary questions and casual conversation.
 - Ignore assistant messages and assumptions.
-- Do not save contradictory or uncertain information.
+- Do not save temporary moods or passing circumstances.
 - Keep memories short and specific.
 - Avoid duplicates.
 
@@ -111,29 +178,29 @@ Return [] if nothing qualifies.
                     continue
 
                 category = item.get("category")
-                content = item.get("content")
+                memory_content = item.get("content")
 
                 if not isinstance(category, str):
                     continue
 
-                if not isinstance(content, str):
+                if not isinstance(memory_content, str):
                     continue
 
                 category = category.strip().lower()
-                content = content.strip()
+                memory_content = memory_content.strip()
 
                 if category not in self.ALLOWED_CATEGORIES:
                     continue
 
-                if not content or len(content) > 500:
+                if not self.is_safe_memory(memory_content):
                     continue
 
-                normalized = self.normalize(content)
+                normalized = self.normalize(memory_content)
 
                 if normalized in existing:
                     continue
 
-                self.memory.remember(category, content)
+                self.memory.remember(category, memory_content)
                 existing.add(normalized)
                 saved += 1
 
