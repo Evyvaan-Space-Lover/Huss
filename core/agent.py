@@ -22,17 +22,17 @@ from core.json_utils import parse_json_payload
 MAX_TOOL_STEPS = max(1, min(int(os.getenv("HUSS_MAX_TOOL_STEPS", "80")), 140))
 
 TOOL_LIMITS = {
-    "read_file": 8,
-    "list_files": 3,
-    "search_project": 5,
-    "web_search": 6,
-    "open_webpage": 5,
-    "read_webpage_section": 8,
-    "create_file": 5,
-    "write_file": 5,
-    "replace_in_file": 8,
-    "create_directory": 5,
-    "browser_read": 5,}
+    "read_file": 20,
+    "list_files": 20,
+    "search_project": 20,
+    "web_search": 20,
+    "open_webpage": 20,
+    "read_webpage_section": 20,
+    "create_file": 20,
+    "write_file": 20,
+    "replace_in_file": 20,
+    "create_directory": 20,
+    "browser_read": 20,}
 
 
 class HussAgent:
