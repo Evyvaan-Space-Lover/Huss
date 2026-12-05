@@ -1,7 +1,50 @@
 import json
 import re
 
-#9ne shared json parser cuz i mess those up
+
+def repair_json_string_newlines(raw):
+  
+    output = []
+    in_string = False
+    escaped = False
+
+    for char in raw:
+        if in_string:
+            if escaped:
+                output.append(char)
+                escaped = False
+                continue
+
+            if char == "\\":
+                output.append(char)
+                escaped = True
+                continue
+
+            if char == '"':
+                output.append(char)
+                in_string = False
+                continue
+
+            if char == "\n":
+                output.append("\\n")
+                continue
+
+            if char == "\r":
+                output.append("\\r")
+                continue
+
+            if char == "\t":
+                output.append("\\t")
+                continue
+
+            output.append(char)
+
+        else:
+            output.append(char)
+            if char == '"':
+                in_string = True
+
+    return "".join(output)
 
 
 def parse_json_payload(content, expected_type=dict):
@@ -10,49 +53,62 @@ def parse_json_payload(content, expected_type=dict):
 
     raw = content.strip()
 
-    raw = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", raw, flags=re.IGNORECASE).strip()
+    raw = re.sub(
+        r"^\s*```(?:json)?\s*|\s*```\s*$",
+        "",
+        raw,
+        flags=re.IGNORECASE
+    ).strip()
 
     decoder = json.JSONDecoder()
 
-    # Decode nested JSON strings.
-    for _ in range(4):
-        try:
-            decoded = json.loads(raw)
-        except json.JSONDecodeError:
-            break
+    # Attempt normal and repaired JSON, including nested JSON strings.
+    for candidate in (raw, repair_json_string_newlines(raw)):
+        current = candidate
 
-        if isinstance(decoded, expected_type):
-            return decoded
-
-        if isinstance(decoded, str):
-            raw = decoded.strip()
-            continue
-
-        break
-
-    # Extract JSON surrounded by explanatory text.
-    opener = "{" if expected_type is dict else "["
-
-    for index, char in enumerate(raw):
-        if char != opener:
-            continue
-
-        try:
-            decoded, _ = decoder.raw_decode(raw[index:])
-        except json.JSONDecodeError:
-            continue
-
-        if isinstance(decoded, expected_type):
-            return decoded
-
-        if isinstance(decoded, str):
+        for _ in range(4):
             try:
-                nested = json.loads(decoded)
+                decoded = json.loads(current)
             except json.JSONDecodeError:
+                break
+
+            if isinstance(decoded, expected_type):
+                return decoded
+
+            if isinstance(decoded, str):
+                current = decoded.strip()
                 continue
 
-            if isinstance(nested, expected_type):
-                return nested
+            break
+
+        # Extract an object/list from surrounding text.
+        opener = "{" if expected_type is dict else "["
+
+        for index, char in enumerate(candidate):
+            if char != opener:
+                continue
+
+            fragment = candidate[index:]
+
+            for attempt in (fragment, repair_json_string_newlines(fragment)):
+                try:
+                    decoded, _ = decoder.raw_decode(attempt)
+                except json.JSONDecodeError:
+                    continue
+
+                if isinstance(decoded, expected_type):
+                    return decoded
+
+                if isinstance(decoded, str):
+                    try:
+                        nested = json.loads(
+                            repair_json_string_newlines(decoded)
+                        )
+                    except json.JSONDecodeError:
+                        continue
+
+                    if isinstance(nested, expected_type):
+                        return nested
 
     expected = "object" if expected_type is dict else "array"
     raise ValueError(f"Model response did not contain valid JSON {expected}.")

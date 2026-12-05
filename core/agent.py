@@ -15,7 +15,11 @@ from core.router import ModelRouter
 from core.quota import (ensure_ai_available, is_quota_error, mark_quota_exhausted,)
 
 
-MAX_TOOL_STEPS = max(1, min(int(os.getenv("HUSS_MAX_TOOL_STEPS", "40")), 100))
+
+from core.json_utils import parse_json_payload
+
+
+MAX_TOOL_STEPS = max(1, min(int(os.getenv("HUSS_MAX_TOOL_STEPS", "80")), 140))
 
 TOOL_LIMITS = {
     "read_file": 8,
@@ -28,8 +32,7 @@ TOOL_LIMITS = {
     "write_file": 5,
     "replace_in_file": 8,
     "create_directory": 5,
-    "browser_read": 5,
-}
+    "browser_read": 5,}
 
 
 class HussAgent:
@@ -60,7 +63,7 @@ class HussAgent:
               model=selected_model,
               messages=messages,
               temperature=0.2,
-              max_tokens=1800
+              max_tokens=4000
           )
     
           return (
@@ -75,73 +78,8 @@ class HussAgent:
 
     
     def parse(self, raw):
-      if not raw or not isinstance(raw, str) or not raw.strip():
-          raise ValueError("Empty model response.")
-
-      cleaned = re.sub(
-          r"```(?:json)?|```",
-          "",
-          raw,
-          flags=re.IGNORECASE
-      ).strip()
-
-      cleaned = cleaned.translate(str.maketrans({
-          "\u201c": '"',
-          "\u201d": '"',
-          "\u201e": '"',
-          "\u201f": '"',
-          "\uff02": '"',
-          "\u2018": "'",
-          "\u2019": "'",
-          "\u201a": "'",
-          "\u201b": "'"
-      }))
-
-      decoder = json.JSONDecoder()
-
-      # Handle JSON encoded inside another JSON string.
-      for _ in range(3):
-          try:
-              decoded = json.loads(cleaned)
-
-              if isinstance(decoded, dict):
-                  return decoded
-
-              if isinstance(decoded, str):
-                  cleaned = decoded.strip()
-                  continue
-
-          except json.JSONDecodeError:
-              pass
-
-          break
-
-      # Find an embedded JSON object.
-      for index, char in enumerate(cleaned):
-          if char != "{":
-              continue
-
-          try:
-              result, _ = decoder.raw_decode(cleaned[index:])
-
-              if isinstance(result, dict):
-                  return result
-
-              if isinstance(result, str):
-                  try:
-                      nested = json.loads(result)
-                      if isinstance(nested, dict):
-                          return nested
-                  except json.JSONDecodeError:
-                      pass
-
-          except json.JSONDecodeError:
-              continue
-
-      raise ValueError(
-          "No valid JSON decision found: " + cleaned[:1500]
-      )
-
+      
+      return parse_json_payload(raw, dict)
   
     def call_key(self, tool_name, arguments):
 

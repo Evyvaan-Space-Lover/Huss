@@ -1,0 +1,52 @@
+PHASE 5 - REASONING TEST
+
+Question 1: What is 17% of 8450?
+Calculation: 8450 × 0.17 = 1436.5
+Answer: 1436.5
+Verification: 1436.5 / 8450 = 0.17 ✓
+
+Question 2: If a spacecraft travels at 7.8 km/s for 90 seconds, how far does it travel?
+Calculation: Distance = Speed × Time = 7.8 km/s × 90 s = 702 km
+Answer: 702 kilometers
+Verification: 702 km / 90 s = 7.8 km/s ✓
+
+Question 3: A task has 8 steps. Three are complete and two are blocked. How many remain neither complete nor blocked?
+Calculation: Total steps = 8, Complete = 3, Blocked = 2
+Remaining = 8 - 3 - 2 = 3
+Answer: 3 steps remain neither complete nor blocked
+Verification: 3 + 3 + 2 = 8 ✓
+
+Question 4: Explain the difference between a task being queued, running, paused, failed, and completed.
+
+QUEUED:
+- Task has been created and registered in the system.
+- Waiting for execution to begin.
+- Not yet claimed by a worker or agent.
+- Can be prioritized relative to other queued tasks.
+
+RUNNING:
+- Task is actively being executed by an agent or worker.
+- The agent is performing tool calls and reasoning steps.
+- Checkpoints are being saved periodically.
+- Can be interrupted and resumed from checkpoint.
+
+PAUSED:
+- Task execution was halted before completion.
+- Typically due to external constraint (e.g., API quota exhaustion).
+- Checkpoint is preserved for later resumption.
+- Can be resumed by calling resume_paused().
+- Distinct from failed: paused tasks are recoverable.
+
+FAILED:
+- Task execution terminated due to an unrecoverable error.
+- Error details are stored in the result field.
+- No checkpoint is preserved.
+- Task cannot be automatically resumed.
+- Requires manual intervention or task recreation.
+
+COMPLETED:
+- Task execution finished successfully.
+- Final result is stored in the result field.
+- Checkpoint is cleared (no longer needed).
+- Task is archived and available for recall.
+- Can be referenced in future task context.
