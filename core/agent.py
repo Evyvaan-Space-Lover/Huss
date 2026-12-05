@@ -36,7 +36,9 @@ class HussAgent:
 
     def __init__(self):
         self.router = ModelRouter()
-        self.client = OpenAI( api_key=API_KEY, base_url=BASE_URL,timeout=60.0)
+       
+      
+        self.client = OpenAI(api_key=API_KEY,base_url=BASE_URL,timeout=60.0,max_retries=2)
 
         self.tools = ToolRegistry()
         self.tasks = TaskManager()

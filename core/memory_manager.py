@@ -23,25 +23,32 @@ class MemoryManager:
             " ",
             text.strip().lower()
         )
-
+    
     def parse_response(self, content):
-        content = (content or "").strip()
-
-        content = re.sub(
-            r"^```(?:json)?\s*|\s*```$",
-            "",
-            content,
-            flags=re.IGNORECASE,
-        ).strip()
-
-        result = json.loads(content)
-
-        if not isinstance(result, list):
-            raise ValueError(
-                "Memory response must be a JSON list."
-            )
-
-        return result
+      raw = (content or "").strip()
+    
+      raw = re.sub(
+          r"```(?:json)?",
+          "",
+          raw,
+          flags=re.IGNORECASE
+      ).replace("```", "").strip()
+    
+      decoder = json.JSONDecoder()
+    
+      for index, char in enumerate(raw):
+          if char != "[":
+              continue
+    
+          try:
+              result, _ = decoder.raw_decode(raw[index:])
+          except json.JSONDecodeError:
+              continue
+    
+          if isinstance(result, list):
+              return result
+    
+      raise ValueError("Memory response did not contain a valid JSON list.")
 
     def extract(self, messages):
         if not isinstance(messages, list):

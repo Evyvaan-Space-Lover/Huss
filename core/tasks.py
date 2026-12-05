@@ -48,7 +48,6 @@ class TaskManager:
                 """
                 UPDATE tasks
                 SET status = 'queued',
-                    result = '',
                     updated_at = CURRENT_TIMESTAMP
                 WHERE status = 'paused'
                 """

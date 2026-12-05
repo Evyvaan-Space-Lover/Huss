@@ -11,7 +11,8 @@ from core.quota import ensure_ai_available, is_quota_error, mark_quota_exhausted
 
 class HussAI:
     def __init__(self):
-        self.client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=60.0,max_retries=0,)
+
+        self.client = OpenAI(api_key=API_KEY, base_url=BASE_URL,timeout=60.0, max_retries=2)
 
         self.memory = Memory()
         self.router = ModelRouter()

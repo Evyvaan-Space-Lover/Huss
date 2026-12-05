@@ -24,8 +24,10 @@ class ModelRouter:
 
         self.min_confidence = float(os.getenv("HUSS_ROUTER_MIN_CONFIDENCE", "0.55"))
 
-        self.client = OpenAI(api_key=API_KEY,base_url=BASE_URL,timeout=self.timeout,max_retries=0,)
 
+        self.client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=self.timeout,max_retries=1)
+
+      
         self.last_decision = {}
         self.cache = {}
 

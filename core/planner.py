@@ -19,23 +19,30 @@ class HussPlanner:
         )
 
     def parse_response(self, content):
-        raw = (content or "").strip()
-
-        raw = re.sub(
-            r"^```(?:json)?\s*|\s*```$",
-            "",
-            raw,
-            flags=re.IGNORECASE,
-        ).strip()
-
-        result = json.loads(raw)
-
-        if not isinstance(result, dict):
-            raise ValueError(
-                "Invalid planner response."
-            )
-
-        return result
+      raw = (content or "").strip()
+    
+      raw = re.sub(
+          r"```(?:json)?",
+          "",
+          raw,
+          flags=re.IGNORECASE
+      ).replace("```", "").strip()
+    
+      decoder = json.JSONDecoder()
+    
+      for index, char in enumerate(raw):
+          if char != "{":
+              continue
+    
+          try:
+              result, _ = decoder.raw_decode(raw[index:])
+          except json.JSONDecodeError:
+              continue
+    
+          if isinstance(result, dict):
+              return result
+    
+      raise ValueError("Planner did not return a valid JSON object.")
 
     def validate_plan(self, result):
 
