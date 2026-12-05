@@ -5,45 +5,20 @@ from openai import OpenAI
 
 from config import API_KEY, BASE_URL, PLANNER_MODEL
 
-from core.quota import (
-    ensure_ai_available,
-    is_quota_error,
-    mark_quota_exhausted,
-)
+
+from core.json_utils import parse_json_payload
+
+
+from core.quota import (ensure_ai_available, is_quota_error, mark_quota_exhausted,)
 
 
 class HussPlanner:
 
     def __init__(self):
-        self.client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0,max_retries=0,
-        )
+        self.client = OpenAI(api_key=API_KEY, base_url=BASE_URL, timeout=45.0,max_retries=2,)
 
     def parse_response(self, content):
-      raw = (content or "").strip()
-    
-      raw = re.sub(
-          r"```(?:json)?",
-          "",
-          raw,
-          flags=re.IGNORECASE
-      ).replace("```", "").strip()
-    
-      decoder = json.JSONDecoder()
-    
-      for index, char in enumerate(raw):
-          if char != "{":
-              continue
-    
-          try:
-              result, _ = decoder.raw_decode(raw[index:])
-          except json.JSONDecodeError:
-              continue
-    
-          if isinstance(result, dict):
-              return result
-    
-      raise ValueError("Planner did not return a valid JSON object.")
-
+      return parse_json_payload(content, dict)
     def validate_plan(self, result):
 
         objective = result.get("objective")

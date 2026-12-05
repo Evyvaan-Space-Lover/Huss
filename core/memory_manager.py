@@ -7,6 +7,8 @@ from core.memory import Memory
 from core.quota import (ensure_ai_available,is_quota_error,mark_quota_exhausted,QuotaExhausted,)
 from config import API_KEY, BASE_URL, MEMORY_MODEL
 
+from core.json_utils import parse_json_payload
+
 
 class MemoryManager:
     ALLOWED_CATEGORIES = {"preference","project","decision",}
@@ -14,8 +16,7 @@ class MemoryManager:
     def __init__(self):
         self.memory = Memory()
 
-        self.client = OpenAI(api_key=API_KEY, base_url=BASE_URL,timeout=30.0,max_retries=0,
-        )
+        self.client = OpenAI(api_key=API_KEY, base_url=BASE_URL,timeout=30.0,max_retries=1,)
 
     def normalize(self, text):
         return re.sub(
@@ -23,33 +24,10 @@ class MemoryManager:
             " ",
             text.strip().lower()
         )
-    
+  
     def parse_response(self, content):
-      raw = (content or "").strip()
+        return parse_json_payload(content, list)
     
-      raw = re.sub(
-          r"```(?:json)?",
-          "",
-          raw,
-          flags=re.IGNORECASE
-      ).replace("```", "").strip()
-    
-      decoder = json.JSONDecoder()
-    
-      for index, char in enumerate(raw):
-          if char != "[":
-              continue
-    
-          try:
-              result, _ = decoder.raw_decode(raw[index:])
-          except json.JSONDecodeError:
-              continue
-    
-          if isinstance(result, list):
-              return result
-    
-      raise ValueError("Memory response did not contain a valid JSON list.")
-
     def extract(self, messages):
         if not isinstance(messages, list):
             return

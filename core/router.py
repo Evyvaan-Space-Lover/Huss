@@ -5,10 +5,14 @@ import time
 
 from openai import OpenAI
 
-from config import (API_KEY,BASE_URL, CHAT_MODEL,PLANNER_MODEL,CODE_MODEL,MEMORY_MODEL,)
+from config import (API_KEY,BASE_URL, CHAT_MODEL,PLANNER_MODEL,CODE_MODEL,MEMORY_MODEL, ROUTER_MODEL)
 
 
 from core.quota import (ensure_ai_available, is_quota_error,mark_quota_exhausted,quota_blocked,)
+
+
+from core.json_utils import parse_json_payload
+
 
 class ModelRouter:
     def __init__(self):
@@ -18,7 +22,7 @@ class ModelRouter:
             "coding": CODE_MODEL,}
 
         # Use an existing lightweight Hack Club model for classification.
-        self.classifier_model = os.getenv("HUSS_ROUTER_MODEL",MEMORY_MODEL)
+        self.classifier_model = ROUTER_MODEL
 
         self.timeout = float( os.getenv("HUSS_ROUTER_TIMEOUT", "12"))
 
@@ -138,34 +142,8 @@ class ModelRouter:
         return None
 
     def _parse_json(self, content):
-        if not content:
-            raise ValueError("Classifier returned an empty response.")
-
-        content = content.strip()
-
-        content = re.sub(
-            r"^```(?:json)?\s*|\s*```$",
-            "",
-            content,
-            flags=re.IGNORECASE
-        ).strip()
-
-        decoder = json.JSONDecoder()
-
-        for index, char in enumerate(content):
-            if char != "{":
-                continue
-
-            try:
-                result, _ = decoder.raw_decode(content[index:])
-
-                if isinstance(result, dict):
-                    return result
-
-            except json.JSONDecodeError:
-                continue
-
-        raise ValueError("Classifier did not return valid JSON.")
+      
+      return parse_json_payload(content, dict)
 
     def _classify_with_model(self, state):
 
@@ -176,8 +154,7 @@ class ModelRouter:
       
         conversation = "\n\n".join(
             f"{message['role'].upper()}: {message['content']}"
-            for message in state
-        )
+            for message in state)
 
         system_prompt = """
 You are Huss's request-classification component.
