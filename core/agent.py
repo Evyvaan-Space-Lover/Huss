@@ -73,101 +73,76 @@ class HussAgent:
     
           raise
 
+    
     def parse(self, raw):
+      if not raw or not isinstance(raw, str) or not raw.strip():
+          raise ValueError("Empty model response.")
 
-        if not raw or not raw.strip():
-            raise ValueError("Empty model response.")
+      cleaned = re.sub(
+          r"```(?:json)?|```",
+          "",
+          raw,
+          flags=re.IGNORECASE
+      ).strip()
 
-        cleaned = re.sub(
-            r"```(?:json)?",
-            "",
-            raw,
-            flags=re.IGNORECASE).replace("```", "").strip()
+      cleaned = cleaned.translate(str.maketrans({
+          "\u201c": '"',
+          "\u201d": '"',
+          "\u201e": '"',
+          "\u201f": '"',
+          "\uff02": '"',
+          "\u2018": "'",
+          "\u2019": "'",
+          "\u201a": "'",
+          "\u201b": "'"
+      }))
 
-        # Normalize Unicode quotation marks.
-        cleaned = cleaned.translate(str.maketrans({
-            "\u201c": '"',
-            "\u201d": '"',
-            "\u201e": '"',
-            "\u201f": '"',
-            "\uff02": '"',
-            "\u2018": "'",
-            "\u2019": "'",
-            "\u201a": "'",
-            "\u201b": "'"
-        }))
+      decoder = json.JSONDecoder()
 
-        decoder = json.JSONDecoder()
+      # Handle JSON encoded inside another JSON string.
+      for _ in range(3):
+          try:
+              decoded = json.loads(cleaned)
 
-        # Find a valid JSON object, even if the model
-        # includes text before or after it.
-        for index, char in enumerate(cleaned):
+              if isinstance(decoded, dict):
+                  return decoded
 
-            if char != "{":
-                continue
+              if isinstance(decoded, str):
+                  cleaned = decoded.strip()
+                  continue
 
-            try:
-                result, _ = decoder.raw_decode(
-                    cleaned[index:]
-                )
+          except json.JSONDecodeError:
+              pass
 
-                if isinstance(result, dict):
-                    return result
+          break
 
-            except json.JSONDecodeError:
-                continue
+      # Find an embedded JSON object.
+      for index, char in enumerate(cleaned):
+          if char != "{":
+              continue
 
-        # Recover a malformed final response when possible.
-        action_match = re.search(
-            r"""["']?action["']?\s*:\s*["']?(tool|finish)""",
-            cleaned,
-            re.IGNORECASE
-        )
+          try:
+              result, _ = decoder.raw_decode(cleaned[index:])
 
-        if action_match:
-            action = action_match.group(1).lower()
+              if isinstance(result, dict):
+                  return result
 
-            if action == "finish":
+              if isinstance(result, str):
+                  try:
+                      nested = json.loads(result)
+                      if isinstance(nested, dict):
+                          return nested
+                  except json.JSONDecodeError:
+                      pass
 
-                result_match = re.search(
-                    r"""["']?result["']?\s*:\s*["']?(.*)""",
-                    cleaned,
-                    re.IGNORECASE | re.DOTALL
-                )
+          except json.JSONDecodeError:
+              continue
 
-                if result_match:
-                    result = result_match.group(1).strip()
+      raise ValueError(
+          "No valid JSON decision found: " + cleaned[:1500]
+      )
 
-                    # Remove closing JSON delimiters.
-                    result = re.sub(
-                        r"""\s*}\s*$""",
-                        "",
-                        result
-                    ).strip()
-
-                    if result.endswith('"'):
-                        result = result[:-1]
-
-                    if result.startswith('"'):
-                        result = result[1:]
-
-                    result = result.replace(
-                        "\\n", "\n"
-                    ).replace(
-                        '\\"', '"'
-                    )
-
-                    if result:
-                        return {
-                            "action": "finish",
-                            "result": result
-                        }
-
-        raise ValueError(
-            "No valid JSON decision found: "
-            + cleaned[:1000]
-        )
-
+  
     def call_key(self, tool_name, arguments):
 
         value = (
@@ -240,24 +215,14 @@ class HussAgent:
 
     def execute(self, task_id):
 
-        task = self.tasks.get(
-            task_id,
-            include_checkpoint=True
-        )
+        task = self.tasks.get(task_id, include_checkpoint=True)
 
         if not task:
             return
 
-        self.tasks.add_log(
-            task_id,
-            "Huss started working."
-        )
+        self.tasks.add_log(task_id, "Huss locked in.")
 
-        available = json.dumps(
-            self.tools.available_tools(),
-            indent=2,
-            ensure_ascii=False
-        )
+        available = json.dumps(self.tools.available_tools(), indent=2, ensure_ascii=False)
 
         system_prompt = f"""
 You are Huss, an autonomous general-purpose AI agent.
@@ -317,10 +282,7 @@ OPERATING RULES:
 
             messages = checkpoint
 
-            self.tasks.add_log(
-                task_id,
-                "Restored saved reasoning checkpoint."
-            )
+            self.tasks.add_log(task_id, "Restored saved reasoning checkpoint.")
 
             start_step = int(
                 task.get("step_count") or 0
@@ -394,6 +356,10 @@ OPERATING RULES:
                     continue
 
                 action = decision.get("action")
+
+# Recover tool decisions where the model omitted "action".
+                if (action is None and isinstance(decision.get("tool"), str) and isinstance(decision.get("arguments", {}), dict)):
+                  action = "tool"
 
                 if action == "finish":
 

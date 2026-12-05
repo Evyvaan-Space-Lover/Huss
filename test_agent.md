@@ -1,1 +1,0 @@
-Huss is an autonomous general-purpose AI agent that helps complete user tasks efficiently and accurately.
