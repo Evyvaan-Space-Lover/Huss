@@ -1,4 +1,3 @@
-
 import json
 import re
 
@@ -22,29 +21,30 @@ class MemoryManager:
         "decision",
     }
 
-    # These checks are deliberately conservative. Memory should not
-    # retain contact details, identifying information, or sensitive
-    # personal information.
     PRIVATE_PATTERNS = [
         re.compile(r"\b[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}\b"),
         re.compile(r"(?<!\w)(?:\+?\d[\d\s().-]{7,}\d)(?!\w)"),
+
         re.compile(
             r"\b(?:my name is|i am called|i'm called|"
             r"my full name is|my address is|i live at|"
             r"my phone number is|my email is)\b",
             re.IGNORECASE,
         ),
+
         re.compile(
-            r"\b(?:i am|i'm|my age is)\s+\d{1,2}\s*"
+            r"\b(?:i am|i'm|im|my age is)\s+\d{1,2}\s*"
             r"(?:years old|yrs old|yo)?\b",
             re.IGNORECASE,
         ),
+
         re.compile(
             r"\b(?:my school|i attend|i study at|"
             r"my phone|my mobile|my birthday|"
             r"my date of birth|my postcode|my pin code)\b",
             re.IGNORECASE,
         ),
+
         re.compile(
             r"\b(?:medical diagnosis|medical condition|"
             r"medication|prescription|mental health diagnosis|"
@@ -56,6 +56,7 @@ class MemoryManager:
 
     def __init__(self):
         self.memory = Memory()
+
         self.client = OpenAI(
             api_key=API_KEY,
             base_url=BASE_URL,
@@ -67,11 +68,20 @@ class MemoryManager:
         return re.sub(
             r"\s+",
             " ",
-            text.strip().lower()
+            text.strip().casefold(),
         )
 
     def parse_response(self, content):
         return parse_json_payload(content, list)
+
+    def contains_private_information(self, content):
+        if not isinstance(content, str):
+            return True
+
+        return any(
+            pattern.search(content)
+            for pattern in self.PRIVATE_PATTERNS
+        )
 
     def is_safe_memory(self, content):
         if not isinstance(content, str):
@@ -85,13 +95,38 @@ class MemoryManager:
         if len(content.split()) < 3:
             return False
 
-        if any(
-            pattern.search(content)
-            for pattern in self.PRIVATE_PATTERNS
-        ):
+        if self.contains_private_information(content):
             return False
 
         return True
+
+    def is_valid_evidence(self, evidence, user_messages):
+        if not isinstance(evidence, str):
+            return False
+
+        evidence = evidence.strip()
+
+        if not evidence or len(evidence) > 500:
+            return False
+
+        if len(evidence.split()) < 3:
+            return False
+
+        if self.contains_private_information(evidence):
+            return False
+
+        normalized_evidence = self.normalize(evidence)
+
+        # Evidence must be an exact quotation from a user message.
+        for message in user_messages:
+            normalized_message = self.normalize(
+                message["content"]
+            )
+
+            if normalized_evidence in normalized_message:
+                return True
+
+        return False
 
     def extract(self, messages):
         if not isinstance(messages, list):
@@ -120,7 +155,8 @@ class MemoryManager:
                         "content": """
 You are Huss's memory extraction system.
 
-Extract useful, explicit, long-term information.
+Extract useful, explicit, long-term information
+directly stated by the user.
 
 Allowed categories:
 - preference
@@ -128,21 +164,39 @@ Allowed categories:
 - decision
 
 STRICT RULES:
-- Only extract information explicitly stated by the user.
-- Never infer or invent facts.
-- Never save names, identity claims, age, address,
-  school, contact details, or sensitive personal information.
-- Do not save health, medical, religious, political,
-  sexual, or criminal-history information.
-- Ignore temporary questions and casual conversation.
-- Ignore assistant messages and assumptions.
-- Do not save temporary moods or passing circumstances.
-- Keep memories short and specific.
-- Avoid duplicates.
 
-Return ONLY valid JSON:
+- Only extract statements explicitly made by the user.
+- Never infer facts from implications or context.
+- Never extract facts from assistant messages.
+- Do not treat questions, hypotheticals or quoted
+  statements from other people as user facts.
+- Never save names, identity claims, age, address,
+  school, contact details or sensitive personal information.
+- Do not save health, medical, religious, political,
+  sexual or criminal-history information.
+- Ignore temporary questions and casual conversation.
+- Ignore temporary moods and passing circumstances.
+- Avoid duplicates.
+- Keep memories short and specific.
+
+EVIDENCE REQUIREMENT:
+
+Every memory MUST include an exact quotation copied
+from one of the user's messages.
+
+The evidence must directly support the memory.
+Do not rewrite or paraphrase the evidence.
+If you cannot provide exact supporting evidence,
+do not extract the memory.
+
+Return ONLY valid JSON in this format:
+
 [
-    {"category": "preference", "content": "Example"}
+    {
+        "category": "preference",
+        "content": "The user prefers concise explanations.",
+        "evidence": "I prefer concise explanations"
+    }
 ]
 
 Return [] if nothing qualifies.
@@ -157,7 +211,7 @@ Return [] if nothing qualifies.
                     },
                 ],
                 temperature=0.1,
-                max_tokens=400,
+                max_tokens=500,
             )
 
             content = (
@@ -168,7 +222,7 @@ Return [] if nothing qualifies.
 
             existing = {
                 self.normalize(memory["content"])
-                for memory in self.memory.recall(limit=1000)
+                for memory in self.memory.recall(limit=10000)
             }
 
             saved = 0
@@ -179,6 +233,7 @@ Return [] if nothing qualifies.
 
                 category = item.get("category")
                 memory_content = item.get("content")
+                evidence = item.get("evidence")
 
                 if not isinstance(category, str):
                     continue
@@ -188,6 +243,9 @@ Return [] if nothing qualifies.
 
                 category = category.strip().lower()
                 memory_content = memory_content.strip()
+                evidence = evidence.strip() if isinstance(
+                    evidence, str
+                ) else ""
 
                 if category not in self.ALLOWED_CATEGORIES:
                     continue
@@ -195,18 +253,30 @@ Return [] if nothing qualifies.
                 if not self.is_safe_memory(memory_content):
                     continue
 
+                if not self.is_valid_evidence(
+                    evidence,
+                    user_messages,
+                ):
+                    continue
+
                 normalized = self.normalize(memory_content)
 
                 if normalized in existing:
                     continue
 
-                self.memory.remember(category, memory_content)
+                self.memory.remember(
+                    category,
+                    memory_content,
+                    evidence,
+                )
+
                 existing.add(normalized)
                 saved += 1
 
             if saved:
                 print(
-                    f"Huss memory: saved {saved} new memories."
+                    f"Huss memory: saved {saved} "
+                    "evidence-backed memories."
                 )
 
             return saved
@@ -214,7 +284,7 @@ Return [] if nothing qualifies.
         except QuotaExhausted as error:
             print(
                 "Huss memory extraction skipped:",
-                str(error)
+                str(error),
             )
             return 0
 
@@ -231,7 +301,7 @@ Return [] if nothing qualifies.
 
             print(
                 "Memory extraction failed:",
-                repr(error)
+                repr(error),
             )
 
             return 0

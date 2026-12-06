@@ -1,4 +1,3 @@
-
 from openai import OpenAI
 
 from config import API_KEY, BASE_URL
@@ -31,22 +30,34 @@ class HussAI:
 
         print(f"Huss selected model: {selected_model}")
 
-        memories = self.memory.recall(limit=10)
+
+        latest_user_message = next(
+          (
+              message["content"]
+              for message in reversed(messages)
+              if message.get("role") == "user"
+          ),"",)
+        
+        memories = self.memory.recall(limit=10,query=latest_user_message,)
 
         memory_context = "\n".join(
-            f"- [{memory['category']}] {memory['content']}"
-            for memory in memories
+    (
+        f"- [{memory['category']}] {memory['content']}"
+        + (
+            f" (User's original statement: "
+            f"{memory['source_quote']})"
+            if memory.get("source_quote")
+            else ""
+        )
+    )
+    for memory in memories
         )
 
         capabilities = self.tools.available_tools()
 
         import json
 
-        capabilities = json.dumps(
-            capabilities,
-            ensure_ascii=False,
-            indent=2,
-        )
+        capabilities = json.dumps(capabilities, ensure_ascii=False, indent=2,)
 
         task_context = task_context or []
 
