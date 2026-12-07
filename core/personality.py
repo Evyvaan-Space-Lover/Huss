@@ -104,7 +104,7 @@ HONESTY
 def get_personality():
     mode = os.getenv("HUSS_PERSONALITY", "public").strip().lower()
 
-    if mode == "private":
+    if mode == "secret:3":
         return PRIVATE_PERSONALITY
 
     return PUBLIC_PERSONALITY

@@ -1,7 +1,7 @@
 import os
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv() #dota 3 peak game or smth idk
 
 API_KEY = os.getenv("HACKCLUB_API_KEY")
 BASE_URL = os.getenv("HACKCLUB_BASE_URL", "https://ai.hackclub.com/proxy/v1")
