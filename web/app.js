@@ -12,31 +12,40 @@ const microwaveAudio = new Audio("/static/assets/microwave.mp3");
 microwaveAudio.loop = true;
 microwaveAudio.volume = 0.18;
 
-const tingAudio = new Audio("/static/assets/microwave-ting.mp3");	ingAudio.volume = 0.4;
+const tingAudio = new Audio("/static/assets/microwave-ting.mp3");
+tingAudio.volume = 0.4;
 
 let activeOperations = 0;
 let operationFinished = false;
 
 function beginBusyOperation() {
     activeOperations++;
+
     if (activeOperations === 1) {
         operationFinished = false;
         microwaveAudio.currentTime = 0;
-        microwaveAudio.play().catch(e => console.warn("microwave audio broken:", e));
+        microwaveAudio.play().catch(e =>
+            console.warn("microwave audio broken:", e)
+        );
     }
 }
 
 function finishBusyOperation(finished) {
     if (finished) operationFinished = true;
+
     activeOperations = Math.max(0, activeOperations - 1);
 
     if (activeOperations === 0) {
         microwaveAudio.pause();
         microwaveAudio.currentTime = 0;
+
         if (operationFinished) {
             tingAudio.currentTime = 0;
-            tingAudio.play().catch(err => console.warn("ting failed:", err));
+            tingAudio.play().catch(err =>
+                console.warn("ting failed:", err)
+            );
         }
+
         operationFinished = false;
     }
 }
@@ -50,11 +59,14 @@ function sleep(ms) {
 }
 
 function statusClass(status) {
-    return String(status || "unknown").toLowerCase().replace(/[^a-z-]/g, "");
+    return String(status || "unknown")
+        .toLowerCase()
+        .replace(/[^a-z-]/g, "");
 }
 
 function awakenHuss() {
     if (eyeAwakened) return;
+
     eyeAwakened = true;
 
     const eye = document.getElementById("eyeReveal");
@@ -70,16 +82,28 @@ function awakenHuss() {
 
         osc.type = "sawtooth";
         osc.frequency.setValueAtTime(95, ctx.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(38, ctx.currentTime + 0.9);
+        osc.frequency.exponentialRampToValueAtTime(
+            38,
+            ctx.currentTime + 0.9
+        );
+
         gainNode.gain.setValueAtTime(0.0001, ctx.currentTime);
-        gainNode.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + 0.15);
-        gainNode.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 1.1);
+        gainNode.gain.exponentialRampToValueAtTime(
+            0.12,
+            ctx.currentTime + 0.15
+        );
+        gainNode.gain.exponentialRampToValueAtTime(
+            0.0001,
+            ctx.currentTime + 1.1
+        );
 
         osc.connect(gainNode);
         gainNode.connect(ctx.destination);
+
         osc.start();
         osc.stop(ctx.currentTime + 1.1);
         osc.onended = () => ctx.close();
+
     } catch (err) {
         console.warn("audio context died:", err);
     }
@@ -111,20 +135,31 @@ function addMessage(role, content) {
 
     message.append(label, body);
     conversation.appendChild(message);
+
     scrollConversation();
     return body;
 }
 
 async function waitForTaskCompletion(taskId) {
     while (true) {
-        const res = await fetch(cleanApiPath(`/api/tasks/${taskId}`));
-        if (!res.ok) throw new Error(`Could not monitor task #${taskId}.`);
+        const res = await fetch(
+            cleanApiPath(`/api/tasks/${taskId}`)
+        );
+
+        if (!res.ok) {
+            throw new Error(`Could not monitor task #${taskId}.`);
+        }
 
         const taskData = await res.json();
         await loadTaskDetail(taskId);
 
         const status = String(taskData.status || "").toLowerCase();
-        if (status === "completed" || status === "failed" || status === "paused") {
+
+        if (
+            status === "completed" ||
+            status === "failed" ||
+            status === "paused"
+        ) {
             await loadTaskList();
             return taskData;
         }
@@ -135,17 +170,23 @@ async function waitForTaskCompletion(taskId) {
 }
 
 function processSseEvents(buffer, onEvent) {
-    const normalized = buffer.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+    const normalized = buffer
+        .replace(/\r\n/g, "\n")
+        .replace(/\r/g, "\n");
+
     const events = normalized.split("\n\n");
     const remainder = events.pop() || "";
 
     for (const event of events) {
         const lines = event.split("\n");
+
         const dataLines = lines
             .filter(line => line.trimStart().startsWith("data:"))
             .map(line => line.replace(/^\s*data:\s?/, ""));
 
-        if (dataLines.length > 0) onEvent(dataLines.join("\n"));
+        if (dataLines.length > 0) {
+            onEvent(dataLines.join("\n"));
+        }
     }
 
     return remainder;
@@ -153,14 +194,22 @@ function processSseEvents(buffer, onEvent) {
 
 function parseSsePayload(chunkData) {
     const value = chunkData.trim();
-    if (!value || value === "[DONE]") return { done: true };
+
+    if (!value || value === "[DONE]") {
+        return { done: true };
+    }
 
     try {
         const payload = JSON.parse(value);
+
         if (!payload || typeof payload !== "object") {
-            return { error: "Huss returned an invalid streaming response." };
+            return {
+                error: "Huss returned an invalid streaming response."
+            };
         }
+
         return payload;
+
     } catch (error) {
         console.warn("Ignoring malformed SSE payload:", value, error);
         return { malformed: true };
@@ -198,14 +247,19 @@ form.addEventListener("submit", async (evt) => {
         const response = await fetch("/api/chat", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ messages: history.slice(-10) })
+            body: JSON.stringify({
+                messages: history.slice(-10)
+            })
         });
 
         if (!response.ok) {
             const data = await response.json();
             throw new Error(data.detail || "Server error");
         }
-        if (!response.body) throw new Error("Streaming is unavailable.");
+
+        if (!response.body) {
+            throw new Error("Streaming is unavailable.");
+        }
 
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
@@ -219,6 +273,7 @@ form.addEventListener("submit", async (evt) => {
             if (done) break;
 
             buf += decoder.decode(value, { stream: true });
+
             buf = processSseEvents(buf, chunkData => {
                 const payload = parseSsePayload(chunkData);
 
@@ -226,7 +281,11 @@ form.addEventListener("submit", async (evt) => {
                     doneReading = true;
                     return;
                 }
-                if (payload.error) throw new Error(payload.error);
+
+                if (payload.error) {
+                    throw new Error(payload.error);
+                }
+
                 if (payload.malformed) return;
 
                 if (typeof payload.token === "string") {
@@ -237,27 +296,45 @@ form.addEventListener("submit", async (evt) => {
             });
         }
 
-        if (!fullReply) throw new Error("Huss returned an empty response.");
+        if (!fullReply) {
+            throw new Error("Huss returned an empty response.");
+        }
 
         const queuedTaskMatch = fullReply.match(/Task #(\d+)/i);
+
         if (queuedTaskMatch) {
             const tid = Number(queuedTaskMatch[1]);
+
             setStatus(false, `TASK #${tid} QUEUED`);
 
             const completedTask = await waitForTaskCompletion(tid);
-            actualReplyEl.textContent = `${fullReply}\n\nTASK STATUS: ${completedTask.status.toUpperCase()}\n\n${completedTask.result || "No task result recorded."}`;
+
+            actualReplyEl.textContent =
+                `${fullReply}\n\n` +
+                `TASK STATUS: ${completedTask.status.toUpperCase()}\n\n` +
+                `${completedTask.result || "No task result recorded."}`;
         }
 
-        history.push({ role: "assistant", content: fullReply });
+        history.push({
+            role: "assistant",
+            content: fullReply
+        });
+
         chatFinished = true;
         setStatus(true, "ONLINE");
 
     } catch (err) {
-        actualReplyEl.textContent = `Something went wrong: ${err.message}`;
+        actualReplyEl.textContent =
+            `Something went wrong: ${err.message}`;
+
         const failedIndex = history.indexOf(userMessage);
-        if (failedIndex !== -1) history.splice(failedIndex, 1);
+        if (failedIndex !== -1) {
+            history.splice(failedIndex, 1);
+        }
+
         setStatus(false, "CONNECTION ERROR");
         console.error("Huss chat error:", err);
+
     } finally {
         finishBusyOperation(chatFinished);
         sendButton.disabled = false;
@@ -278,6 +355,7 @@ async function checkConnection() {
 checkConnection();
 setInterval(checkConnection, 15000);
 
+
 const taskForm = document.getElementById("taskForm");
 const taskInput = document.getElementById("taskInput");
 const taskPriority = document.getElementById("taskPriority");
@@ -295,7 +373,10 @@ function makeTaskEntry(task) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "task-entry";
-    if (Number(task.id) === Number(selectedTaskId)) button.classList.add("selected");
+
+    if (Number(task.id) === Number(selectedTaskId)) {
+        button.classList.add("selected");
+    }
 
     const title = document.createElement("span");
     title.className = "task-entry-title";
@@ -313,6 +394,7 @@ function makeTaskEntry(task) {
 
     meta.append(status, priority);
     button.append(title, meta);
+
     button.addEventListener("click", () => {
         selectedTaskId = Number(task.id);
         loadTaskDetail(selectedTaskId);
@@ -324,37 +406,57 @@ function makeTaskEntry(task) {
 
 async function loadTaskList() {
     if (taskRefreshInProgress) return;
+
     taskRefreshInProgress = true;
 
     try {
         const response = await fetch(cleanApiPath("/api/tasks"));
-        if (!response.ok) throw new Error(`Could not retrieve task queue. HTTP ${response.status}`);
+
+        if (!response.ok) {
+            throw new Error(
+                `Could not retrieve task queue. HTTP ${response.status}`
+            );
+        }
 
         const data = await response.json();
         const tasks = Array.isArray(data.tasks) ? data.tasks : [];
+
         taskList.replaceChildren();
 
         if (tasks.length === 0) {
             const empty = document.createElement("p");
             empty.className = "task-empty";
-            empty.textContent = "The queue is empty. Issue a directive above.";
+            empty.textContent =
+                "The queue is empty. Issue a directive above.";
+
             taskList.appendChild(empty);
+
         } else {
-            tasks.forEach(task => taskList.appendChild(makeTaskEntry(task)));
+            tasks.forEach(task => {
+                taskList.appendChild(makeTaskEntry(task));
+            });
         }
 
-        taskCount.textContent = `${tasks.length} RECORD${tasks.length === 1 ? "" : "S"} FOUND`;
+        taskCount.textContent =
+            `${tasks.length} RECORD${tasks.length === 1 ? "" : "S"} FOUND`;
 
-        if (selectedTaskId !== null && tasks.some(task => Number(task.id) === selectedTaskId)) {
+        if (
+            selectedTaskId !== null &&
+            tasks.some(task => Number(task.id) === selectedTaskId)
+        ) {
             await loadTaskDetail(selectedTaskId);
+
         } else if (selectedTaskId === null && tasks.length > 0) {
             selectedTaskId = Number(tasks[0].id);
             await loadTaskDetail(selectedTaskId);
+
             taskList.replaceChildren(...tasks.map(makeTaskEntry));
         }
+
     } catch (err) {
         taskCount.textContent = "The Gewritu are lost";
         console.error("Huss task list error:", err);
+
     } finally {
         taskRefreshInProgress = false;
     }
@@ -362,14 +464,24 @@ async function loadTaskList() {
 
 async function loadTaskDetail(taskId) {
     try {
-        const response = await fetch(cleanApiPath(`/api/tasks/${taskId}`));
-        if (!response.ok) throw new Error(`Could not retrieve this task. HTTP ${response.status}`);
+        const response = await fetch(
+            cleanApiPath(`/api/tasks/${taskId}`)
+        );
+
+        if (!response.ok) {
+            throw new Error(
+                `Could not retrieve this task. HTTP ${response.status}`
+            );
+        }
 
         const task = await response.json();
         taskDetail.replaceChildren();
 
-        taskDetailStatus.className = `task-status ${statusClass(task.status)}`;
-        taskDetailStatus.textContent = String(task.status || "unknown").toUpperCase();
+        taskDetailStatus.className =
+            `task-status ${statusClass(task.status)}`;
+
+        taskDetailStatus.textContent =
+            String(task.status || "unknown").toUpperCase();
 
         const title = document.createElement("h4");
         title.className = "task-detail-title";
@@ -377,7 +489,9 @@ async function loadTaskDetail(taskId) {
 
         const meta = document.createElement("p");
         meta.className = "task-detail-meta";
-        meta.textContent = `Priority: ${task.priority} · Created: ${task.created_at || "Unknown"}`;
+        meta.textContent =
+            `Priority: ${task.priority} · Created: ${task.created_at || "Unknown"}`;
+
         taskDetail.append(title, meta);
 
         if (task.status === "failed" || task.status === "paused") {
@@ -391,13 +505,22 @@ async function loadTaskDetail(taskId) {
                 retryButton.textContent = "QUEUING...";
 
                 try {
-                    const res = await fetch(cleanApiPath(`/api/tasks/${task.id}/retry`), { method: "POST" });
+                    const res = await fetch(
+                        cleanApiPath(`/api/tasks/${task.id}/retry`),
+                        { method: "POST" }
+                    );
+
                     const dat = await res.json();
-                    if (!res.ok) throw new Error(dat.detail || "Retry failed.");
+
+                    if (!res.ok) {
+                        throw new Error(dat.detail || "Retry failed.");
+                    }
 
                     selectedTaskId = Number(dat.id);
+
                     await loadTaskList();
                     await loadTaskDetail(selectedTaskId);
+
                 } catch (retryErr) {
                     retryButton.disabled = false;
                     retryButton.textContent = "RETRY FAILED";
@@ -418,10 +541,12 @@ async function loadTaskDetail(taskId) {
         logs.className = "task-log-list";
 
         const entries = Array.isArray(task.logs) ? task.logs : [];
+
         if (entries.length === 0) {
             const item = document.createElement("li");
             item.textContent = "No execution entries yet.";
             logs.appendChild(item);
+
         } else {
             entries.forEach(entry => {
                 const item = document.createElement("li");
@@ -437,11 +562,15 @@ async function loadTaskDetail(taskId) {
         resultSection.className = "task-detail-section";
 
         const resultHeading = document.createElement("h4");
-        resultHeading.textContent = task.status === "failed" ? "FAILURE REPORT" : "RESULT";
+        resultHeading.textContent =
+            task.status === "failed" ? "FAILURE REPORT" : "RESULT";
 
         const result = document.createElement("div");
         result.className = "task-result";
-        if (task.status === "failed") result.classList.add("task-error");
+
+        if (task.status === "failed") {
+            result.classList.add("task-error");
+        }
 
         result.textContent = task.result || (
             task.status === "running"
@@ -464,39 +593,62 @@ if (taskForm) {
         e.preventDefault();
 
         const taskTextVal = taskInput.value.trim();
+
         if (!taskTextVal || taskSubmit.disabled) return;
 
         taskSubmit.disabled = true;
         taskSubmit.textContent = "Yeeting the pigeon...";
+
         beginBusyOperation();
 
         let taskFinished = false;
 
         try {
-            const response = await fetch(cleanApiPath("/api/tasks"), {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ task: taskTextVal, priority: Number(taskPriority.value) })
-            });
+            const response = await fetch(
+                cleanApiPath("/api/tasks"),
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json"
+                    },
+                    body: JSON.stringify({
+                        task: taskTextVal,
+                        priority: Number(taskPriority.value)
+                    })
+                }
+            );
 
             const data = await response.json();
-            if (!response.ok) throw new Error(data.detail || "Huss could not finish this bebod.");
+
+            if (!response.ok) {
+                throw new Error(
+                    data.detail || "Huss could not finish this bebod."
+                );
+            }
 
             taskInput.value = "";
             selectedTaskId = Number(data.id);
 
             await loadTaskList();
             await loadTaskDetail(selectedTaskId);
+
             setStatus(false, `TASK #${selectedTaskId} QUEUED`);
 
-            const completedTask = await waitForTaskCompletion(selectedTaskId);
+            const completedTask =
+                await waitForTaskCompletion(selectedTaskId);
+
             taskFinished = true;
-            setStatus(true, `TASK #${selectedTaskId} ${completedTask.status.toUpperCase()}`);
+
+            setStatus(
+                true,
+                `TASK #${selectedTaskId} ${completedTask.status.toUpperCase()}`
+            );
 
         } catch (err) {
             setStatus(false, "TASK ERROR");
             taskDetail.textContent = err.message;
             console.error("Huss bebod creation error:", err);
+
         } finally {
             finishBusyOperation(taskFinished);
             taskSubmit.disabled = false;
@@ -505,7 +657,9 @@ if (taskForm) {
     });
 }
 
-if (refreshTasksButton) refreshTasksButton.addEventListener("click", loadTaskList);
+if (refreshTasksButton) {
+    refreshTasksButton.addEventListener("click", loadTaskList);
+}
 
 if (taskList) {
     loadTaskList();
