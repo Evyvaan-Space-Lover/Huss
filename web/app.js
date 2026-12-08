@@ -7,47 +7,36 @@ const statusText = document.getElementById("statusText");
 
 const history = [];
 let eyeAwakened = false;
+let activeOperations = 0;
+let operationFinished = false;
 
 const microwaveAudio = new Audio("/static/assets/microwave.mp3");
 microwaveAudio.loop = true;
 microwaveAudio.volume = 0.18;
-
 const tingAudio = new Audio("/static/assets/microwave-ting.mp3");
 tingAudio.volume = 0.4;
 
-let activeOperations = 0;
-let operationFinished = false;
-
 function beginBusyOperation() {
     activeOperations++;
-
     if (activeOperations === 1) {
         operationFinished = false;
         microwaveAudio.currentTime = 0;
-        microwaveAudio.play().catch(e =>
-            console.warn("microwave audio broken:", e)
-        );
+        microwaveAudio.play().catch(err => console.warn("microwave audio:", err));
     }
 }
 
 function finishBusyOperation(finished) {
     if (finished) operationFinished = true;
-
     activeOperations = Math.max(0, activeOperations - 1);
+    if (activeOperations !== 0) return;
 
-    if (activeOperations === 0) {
-        microwaveAudio.pause();
-        microwaveAudio.currentTime = 0;
-
-        if (operationFinished) {
-            tingAudio.currentTime = 0;
-            tingAudio.play().catch(err =>
-                console.warn("ting failed:", err)
-            );
-        }
-
-        operationFinished = false;
+    microwaveAudio.pause();
+    microwaveAudio.currentTime = 0;
+    if (operationFinished) {
+        tingAudio.currentTime = 0;
+        tingAudio.play().catch(err => console.warn("completion audio:", err));
     }
+    operationFinished = false;
 }
 
 function cleanApiPath(path) {
@@ -59,54 +48,7 @@ function sleep(ms) {
 }
 
 function statusClass(status) {
-    return String(status || "unknown")
-        .toLowerCase()
-        .replace(/[^a-z-]/g, "");
-}
-
-function awakenHuss() {
-    if (eyeAwakened) return;
-
-    eyeAwakened = true;
-
-    const eye = document.getElementById("eyeReveal");
-    if (eye) eye.classList.add("awake");
-
-    try {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContext) return;
-
-        const ctx = new AudioContext();
-        const osc = ctx.createOscillator();
-        const gainNode = ctx.createGain();
-
-        osc.type = "sawtooth";
-        osc.frequency.setValueAtTime(95, ctx.currentTime);
-        osc.frequency.exponentialRampToValueAtTime(
-            38,
-            ctx.currentTime + 0.9
-        );
-
-        gainNode.gain.setValueAtTime(0.0001, ctx.currentTime);
-        gainNode.gain.exponentialRampToValueAtTime(
-            0.12,
-            ctx.currentTime + 0.15
-        );
-        gainNode.gain.exponentialRampToValueAtTime(
-            0.0001,
-            ctx.currentTime + 1.1
-        );
-
-        osc.connect(gainNode);
-        gainNode.connect(ctx.destination);
-
-        osc.start();
-        osc.stop(ctx.currentTime + 1.1);
-        osc.onended = () => ctx.close();
-
-    } catch (err) {
-        console.warn("audio context died:", err);
-    }
+    return String(status || "unknown").toLowerCase().replace(/[^a-z-]/g, "");
 }
 
 function setStatus(online, text) {
@@ -114,247 +56,204 @@ function setStatus(online, text) {
     if (statusText) statusText.textContent = text;
 }
 
+function awakenHuss() {
+    if (eyeAwakened) return;
+    eyeAwakened = true;
+    const eye = document.getElementById("eyeReveal");
+    if (eye) eye.classList.add("awake");
+
+    try {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+        const ctx = new AudioContext();
+        const oscillator = ctx.createOscillator();
+        const gain = ctx.createGain();
+        oscillator.type = "sawtooth";
+        oscillator.frequency.setValueAtTime(95, ctx.currentTime);
+        oscillator.frequency.exponentialRampToValueAtTime(38, ctx.currentTime + 0.9);
+        gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.12, ctx.currentTime + 0.15);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 1.1);
+        oscillator.connect(gain);
+        gain.connect(ctx.destination);
+        oscillator.start();
+        oscillator.stop(ctx.currentTime + 1.1);
+        oscillator.onended = () => ctx.close();
+    } catch (err) {
+        console.warn("audio context:", err);
+    }
+}
+
 function scrollConversation() {
-    conversation.scrollTop = conversation.scrollHeight;
+    if (conversation) conversation.scrollTop = conversation.scrollHeight;
 }
 
 function addMessage(role, content) {
     const opening = document.getElementById("opening");
     if (opening) opening.remove();
-
     const message = document.createElement("article");
     message.className = `message ${role}`;
-
     const label = document.createElement("div");
     label.className = "message-label";
     label.textContent = role === "user" ? "YOU" : "HUSS";
-
     const body = document.createElement("div");
     body.className = "message-content";
     body.textContent = content;
-
     message.append(label, body);
     conversation.appendChild(message);
-
     scrollConversation();
     return body;
 }
 
+function parseSseEvent(eventText, onPayload) {
+    const data = eventText.split("\n")
+        .filter(line => line.startsWith("data:"))
+        .map(line => line.slice(5).replace(/^ /, ""))
+        .join("\n");
+    if (!data) return;
+    if (data.trim() === "[DONE]") {
+        onPayload({ done: true });
+        return;
+    }
+    try {
+        const payload = JSON.parse(data);
+        if (!payload || typeof payload !== "object") throw new Error("Invalid event");
+        onPayload(payload);
+    } catch (err) {
+        console.warn("Ignoring malformed SSE event:", err);
+    }
+}
+
+async function consumeChatStream(response, onToken) {
+    if (!response.body) throw new Error("Streaming is unavailable in this browser.");
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let fullReply = "";
+    let sawDone = false;
+
+    const handlePayload = payload => {
+        if (payload.done) {
+            sawDone = true;
+            return;
+        }
+        if (payload.error) throw new Error(payload.error);
+        if (typeof payload.token === "string") {
+            fullReply += payload.token;
+            onToken(fullReply);
+        }
+    };
+
+    while (!sawDone) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+        const events = buffer.split("\n\n");
+        buffer = events.pop() || "";
+        for (const event of events) {
+            parseSseEvent(event, handlePayload);
+            if (sawDone) break;
+        }
+    }
+
+    // Flush a final UTF-8 sequence and process a final event even if the server
+    // closed the stream without the optional blank-line terminator.
+    buffer += decoder.decode();
+    if (buffer.trim()) parseSseEvent(buffer, handlePayload);
+    return fullReply;
+}
+
+async function responseError(response, fallback) {
+    let detail = "";
+    try {
+        const body = await response.json();
+        detail = body.detail || body.error || "";
+    } catch (_) {
+        // The server may return a non-JSON proxy error.
+    }
+    return new Error(detail || `${fallback} (HTTP ${response.status})`);
+}
+
+if (input) {
+    input.addEventListener("input", () => {
+        input.style.height = "auto";
+        input.style.height = `${Math.min(input.scrollHeight, 150)}px`;
+    });
+}
+
+if (form) {
+    form.addEventListener("submit", async event => {
+        event.preventDefault();
+        const content = input.value.trim();
+        if (!content || sendButton.disabled) return;
+
+        awakenHuss();
+        addMessage("user", content);
+        const userMessage = { role: "user", content };
+        history.push(userMessage);
+        input.value = "";
+        input.style.height = "auto";
+        sendButton.disabled = true;
+        setStatus(false, "CONTACTING HUSS AI");
+        beginBusyOperation();
+
+        const replyElement = addMessage("assistant", "");
+        let chatFinished = false;
+        try {
+            const response = await fetch(cleanApiPath("/api/chat"), {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ messages: history.slice(-10) })
+            });
+            if (!response.ok) throw await responseError(response, "Chat request failed");
+            const reply = await consumeChatStream(response, text => {
+                replyElement.textContent = text;
+                scrollConversation();
+            });
+            if (!reply.trim()) throw new Error("Huss returned an empty response.");
+
+            let displayReply = reply;
+            const queuedTask = reply.match(/Task #(\d+)/i);
+            if (queuedTask) {
+                const taskId = Number(queuedTask[1]);
+                setStatus(false, `TASK #${taskId} QUEUED`);
+                const task = await waitForTaskCompletion(taskId);
+                displayReply += `\n\nTASK STATUS: ${String(task.status).toUpperCase()}\n\n${task.result || "No task result recorded."}`;
+                replyElement.textContent = displayReply;
+            }
+            history.push({ role: "assistant", content: displayReply });
+            chatFinished = true;
+            setStatus(true, "ONLINE");
+        } catch (err) {
+            replyElement.textContent = `Something went wrong: ${err.message}`;
+            const failedIndex = history.indexOf(userMessage);
+            if (failedIndex !== -1) history.splice(failedIndex, 1);
+            setStatus(false, "CONNECTION ERROR");
+            console.error("Huss chat error:", err);
+        } finally {
+            finishBusyOperation(chatFinished);
+            sendButton.disabled = false;
+            input.focus();
+            scrollConversation();
+        }
+    });
+}
+
 async function waitForTaskCompletion(taskId) {
     while (true) {
-        const res = await fetch(
-            cleanApiPath(`/api/tasks/${taskId}`)
-        );
-
-        if (!res.ok) {
-            throw new Error(`Could not monitor task #${taskId}.`);
-        }
-
-        const taskData = await res.json();
+        const response = await fetch(cleanApiPath(`/api/tasks/${taskId}`));
+        if (!response.ok) throw await responseError(response, `Could not monitor task #${taskId}`);
+        const task = await response.json();
         await loadTaskDetail(taskId);
-
-        const status = String(taskData.status || "").toLowerCase();
-
-        if (
-            status === "completed" ||
-            status === "failed" ||
-            status === "paused"
-        ) {
+        const status = String(task.status || "").toLowerCase();
+        if (["completed", "failed", "paused"].includes(status)) {
             await loadTaskList();
-            return taskData;
+            return task;
         }
-
         setStatus(false, `TASK #${taskId} ${status.toUpperCase()}`);
         await sleep(2500);
     }
 }
-
-function processSseEvents(buffer, onEvent) {
-    const normalized = buffer
-        .replace(/\r\n/g, "\n")
-        .replace(/\r/g, "\n");
-
-    const events = normalized.split("\n\n");
-    const remainder = events.pop() || "";
-
-    for (const event of events) {
-        const lines = event.split("\n");
-
-        const dataLines = lines
-            .filter(line => line.trimStart().startsWith("data:"))
-            .map(line => line.replace(/^\s*data:\s?/, ""));
-
-        if (dataLines.length > 0) {
-            onEvent(dataLines.join("\n"));
-        }
-    }
-
-    return remainder;
-}
-
-function parseSsePayload(chunkData) {
-    const value = chunkData.trim();
-
-    if (!value || value === "[DONE]") {
-        return { done: true };
-    }
-
-    try {
-        const payload = JSON.parse(value);
-
-        if (!payload || typeof payload !== "object") {
-            return {
-                error: "Huss returned an invalid streaming response."
-            };
-        }
-
-        return payload;
-
-    } catch (error) {
-        console.warn("Ignoring malformed SSE payload:", value, error);
-        return { malformed: true };
-    }
-}
-
-input.addEventListener("input", () => {
-    input.style.height = "auto";
-    input.style.height = `${Math.min(input.scrollHeight, 150)}px`;
-});
-
-form.addEventListener("submit", async (evt) => {
-    evt.preventDefault();
-
-    const content = input.value.trim();
-    if (!content || sendButton.disabled) return;
-
-    awakenHuss();
-    addMessage("user", content);
-
-    const userMessage = { role: "user", content };
-    history.push(userMessage);
-
-    input.value = "";
-    input.style.height = "auto";
-    sendButton.disabled = true;
-
-    setStatus(false, "enslaving braincells");
-    beginBusyOperation();
-
-    const actualReplyEl = addMessage("assistant", "");
-    let chatFinished = false;
-
-    try {
-        const response = await fetch("/api/chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                messages: history.slice(-10)
-            })
-        });
-
-        if (!response.ok) {
-            const data = await response.json();
-            throw new Error(data.detail || "Server error");
-        }
-
-        if (!response.body) {
-            throw new Error("Streaming is unavailable.");
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-
-        let buf = "";
-        let fullReply = "";
-        let doneReading = false;
-
-        while (!doneReading) {
-            const { value, done } = await reader.read();
-            if (done) break;
-
-            buf += decoder.decode(value, { stream: true });
-
-            buf = processSseEvents(buf, chunkData => {
-                const payload = parseSsePayload(chunkData);
-
-                if (payload.done) {
-                    doneReading = true;
-                    return;
-                }
-
-                if (payload.error) {
-                    throw new Error(payload.error);
-                }
-
-                if (payload.malformed) return;
-
-                if (typeof payload.token === "string") {
-                    fullReply += payload.token;
-                    actualReplyEl.textContent = fullReply;
-                    scrollConversation();
-                }
-            });
-        }
-
-        if (!fullReply) {
-            throw new Error("Huss returned an empty response.");
-        }
-
-        const queuedTaskMatch = fullReply.match(/Task #(\d+)/i);
-
-        if (queuedTaskMatch) {
-            const tid = Number(queuedTaskMatch[1]);
-
-            setStatus(false, `TASK #${tid} QUEUED`);
-
-            const completedTask = await waitForTaskCompletion(tid);
-
-            actualReplyEl.textContent =
-                `${fullReply}\n\n` +
-                `TASK STATUS: ${completedTask.status.toUpperCase()}\n\n` +
-                `${completedTask.result || "No task result recorded."}`;
-        }
-
-        history.push({
-            role: "assistant",
-            content: fullReply
-        });
-
-        chatFinished = true;
-        setStatus(true, "ONLINE");
-
-    } catch (err) {
-        actualReplyEl.textContent =
-            `Something went wrong: ${err.message}`;
-
-        const failedIndex = history.indexOf(userMessage);
-        if (failedIndex !== -1) {
-            history.splice(failedIndex, 1);
-        }
-
-        setStatus(false, "CONNECTION ERROR");
-        console.error("Huss chat error:", err);
-
-    } finally {
-        finishBusyOperation(chatFinished);
-        sendButton.disabled = false;
-        input.focus();
-        scrollConversation();
-    }
-});
-
-async function checkConnection() {
-    try {
-        const response = await fetch("/api/health");
-        if (!response.ok) throw new Error("Offline");
-    } catch (error) {
-        // The visual status is controlled by chat/task operations.
-    }
-}
-
-checkConnection();
-setInterval(checkConnection, 15000);
-
 
 const taskForm = document.getElementById("taskForm");
 const taskInput = document.getElementById("taskInput");
@@ -365,7 +264,6 @@ const taskCount = document.getElementById("taskCount");
 const taskDetail = document.getElementById("taskDetail");
 const taskDetailStatus = document.getElementById("taskDetailStatus");
 const refreshTasksButton = document.getElementById("refreshTasks");
-
 let selectedTaskId = null;
 let taskRefreshInProgress = false;
 
@@ -373,180 +271,115 @@ function makeTaskEntry(task) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "task-entry";
-
-    if (Number(task.id) === Number(selectedTaskId)) {
-        button.classList.add("selected");
-    }
-
+    if (Number(task.id) === Number(selectedTaskId)) button.classList.add("selected");
     const title = document.createElement("span");
     title.className = "task-entry-title";
-    title.textContent = `#${task.id} — ${task.title}`;
-
+    title.textContent = `#${task.id} — ${task.title || "Untitled task"}`;
     const meta = document.createElement("span");
     meta.className = "task-entry-meta";
-
     const status = document.createElement("span");
     status.className = `task-status ${statusClass(task.status)}`;
     status.textContent = String(task.status || "unknown").toUpperCase();
-
     const priority = document.createElement("span");
     priority.textContent = `PRIORITY ${task.priority ?? "—"}`;
-
     meta.append(status, priority);
     button.append(title, meta);
-
-    button.addEventListener("click", () => {
+    button.addEventListener("click", async () => {
         selectedTaskId = Number(task.id);
-        loadTaskDetail(selectedTaskId);
-        loadTaskList();
+        await loadTaskDetail(selectedTaskId);
+        await loadTaskList();
     });
-
     return button;
 }
 
 async function loadTaskList() {
-    if (taskRefreshInProgress) return;
-
+    if (!taskList || taskRefreshInProgress) return;
     taskRefreshInProgress = true;
-
     try {
         const response = await fetch(cleanApiPath("/api/tasks"));
-
-        if (!response.ok) {
-            throw new Error(
-                `Could not retrieve task queue. HTTP ${response.status}`
-            );
-        }
-
+        if (!response.ok) throw await responseError(response, "Could not retrieve task queue");
         const data = await response.json();
         const tasks = Array.isArray(data.tasks) ? data.tasks : [];
-
         taskList.replaceChildren();
-
-        if (tasks.length === 0) {
+        if (!tasks.length) {
             const empty = document.createElement("p");
             empty.className = "task-empty";
-            empty.textContent =
-                "The queue is empty. Issue a directive above.";
-
+            empty.textContent = "The queue is empty. Issue a directive above.";
             taskList.appendChild(empty);
-
         } else {
-            tasks.forEach(task => {
-                taskList.appendChild(makeTaskEntry(task));
-            });
+            tasks.forEach(task => taskList.appendChild(makeTaskEntry(task)));
         }
-
-        taskCount.textContent =
-            `${tasks.length} RECORD${tasks.length === 1 ? "" : "S"} FOUND`;
-
-        if (
-            selectedTaskId !== null &&
-            tasks.some(task => Number(task.id) === selectedTaskId)
-        ) {
+        if (taskCount) taskCount.textContent = `${tasks.length} RECORD${tasks.length === 1 ? "" : "S"} FOUND`;
+        if (selectedTaskId !== null && tasks.some(task => Number(task.id) === selectedTaskId)) {
             await loadTaskDetail(selectedTaskId);
-
-        } else if (selectedTaskId === null && tasks.length > 0) {
+        } else if (selectedTaskId === null && tasks.length) {
             selectedTaskId = Number(tasks[0].id);
             await loadTaskDetail(selectedTaskId);
-
             taskList.replaceChildren(...tasks.map(makeTaskEntry));
         }
-
     } catch (err) {
-        taskCount.textContent = "The Gewritu are lost";
+        if (taskCount) taskCount.textContent = "Could not load the task queue";
         console.error("Huss task list error:", err);
-
     } finally {
         taskRefreshInProgress = false;
     }
 }
 
 async function loadTaskDetail(taskId) {
+    if (!taskDetail) return;
     try {
-        const response = await fetch(
-            cleanApiPath(`/api/tasks/${taskId}`)
-        );
-
-        if (!response.ok) {
-            throw new Error(
-                `Could not retrieve this task. HTTP ${response.status}`
-            );
-        }
-
+        const response = await fetch(cleanApiPath(`/api/tasks/${taskId}`));
+        if (!response.ok) throw await responseError(response, "Could not retrieve this task");
         const task = await response.json();
         taskDetail.replaceChildren();
-
-        taskDetailStatus.className =
-            `task-status ${statusClass(task.status)}`;
-
-        taskDetailStatus.textContent =
-            String(task.status || "unknown").toUpperCase();
+        if (taskDetailStatus) {
+            taskDetailStatus.className = `task-status ${statusClass(task.status)}`;
+            taskDetailStatus.textContent = String(task.status || "unknown").toUpperCase();
+        }
 
         const title = document.createElement("h4");
         title.className = "task-detail-title";
-        title.textContent = `#${task.id} — ${task.title}`;
-
+        title.textContent = `#${task.id} — ${task.title || "Untitled task"}`;
         const meta = document.createElement("p");
         meta.className = "task-detail-meta";
-        meta.textContent =
-            `Priority: ${task.priority} · Created: ${task.created_at || "Unknown"}`;
-
+        meta.textContent = `Priority: ${task.priority ?? "—"} · Created: ${task.created_at || "Unknown"}`;
         taskDetail.append(title, meta);
 
         if (task.status === "failed" || task.status === "paused") {
-            const retryButton = document.createElement("button");
-            retryButton.type = "button";
-            retryButton.className = "task-retry-button";
-            retryButton.textContent = "RETRY TASK";
-
-            retryButton.addEventListener("click", async () => {
-                retryButton.disabled = true;
-                retryButton.textContent = "QUEUING...";
-
+            const retry = document.createElement("button");
+            retry.type = "button";
+            retry.className = "task-retry-button";
+            retry.textContent = "RETRY TASK";
+            retry.addEventListener("click", async () => {
+                retry.disabled = true;
+                retry.textContent = "QUEUING...";
                 try {
-                    const res = await fetch(
-                        cleanApiPath(`/api/tasks/${task.id}/retry`),
-                        { method: "POST" }
-                    );
-
-                    const dat = await res.json();
-
-                    if (!res.ok) {
-                        throw new Error(dat.detail || "Retry failed.");
-                    }
-
-                    selectedTaskId = Number(dat.id);
-
+                    const res = await fetch(cleanApiPath(`/api/tasks/${task.id}/retry`), { method: "POST" });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.detail || "Retry failed.");
+                    selectedTaskId = Number(data.id);
                     await loadTaskList();
                     await loadTaskDetail(selectedTaskId);
-
-                } catch (retryErr) {
-                    retryButton.disabled = false;
-                    retryButton.textContent = "RETRY FAILED";
-                    console.error("Task retry error:", retryErr);
+                } catch (err) {
+                    retry.disabled = false;
+                    retry.textContent = "RETRY FAILED";
+                    console.error("Task retry error:", err);
                 }
             });
-
-            taskDetail.appendChild(retryButton);
+            taskDetail.appendChild(retry);
         }
 
         const logsSection = document.createElement("section");
         logsSection.className = "task-detail-section";
-
         const logsHeading = document.createElement("h4");
         logsHeading.textContent = "EXECUTION LOG";
-
         const logs = document.createElement("ol");
         logs.className = "task-log-list";
-
         const entries = Array.isArray(task.logs) ? task.logs : [];
-
-        if (entries.length === 0) {
+        if (!entries.length) {
             const item = document.createElement("li");
             item.textContent = "No execution entries yet.";
             logs.appendChild(item);
-
         } else {
             entries.forEach(entry => {
                 const item = document.createElement("li");
@@ -554,114 +387,76 @@ async function loadTaskDetail(taskId) {
                 logs.appendChild(item);
             });
         }
-
         logsSection.append(logsHeading, logs);
         taskDetail.appendChild(logsSection);
 
         const resultSection = document.createElement("section");
         resultSection.className = "task-detail-section";
-
         const resultHeading = document.createElement("h4");
-        resultHeading.textContent =
-            task.status === "failed" ? "FAILURE REPORT" : "RESULT";
-
+        resultHeading.textContent = task.status === "failed" ? "FAILURE REPORT" : "RESULT";
         const result = document.createElement("div");
         result.className = "task-result";
-
-        if (task.status === "failed") {
-            result.classList.add("task-error");
-        }
-
-        result.textContent = task.result || (
-            task.status === "running"
-                ? "Huss is working on this bebod..."
-                : "No result has been recorded yet."
-        );
-
+        if (task.status === "failed") result.classList.add("task-error");
+        result.textContent = task.result || (task.status === "running" ? "Huss is working on this bebod..." : "No result has been recorded yet.");
         resultSection.append(resultHeading, result);
         taskDetail.appendChild(resultSection);
-
     } catch (err) {
-        taskDetailStatus.textContent = "gone";
+        if (taskDetailStatus) taskDetailStatus.textContent = "ERROR";
         taskDetail.textContent = err.message;
         console.error("Huss task detail error:", err);
     }
 }
 
 if (taskForm) {
-    taskForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-
-        const taskTextVal = taskInput.value.trim();
-
-        if (!taskTextVal || taskSubmit.disabled) return;
-
+    taskForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        const taskText = taskInput.value.trim();
+        if (!taskText || taskSubmit.disabled) return;
         taskSubmit.disabled = true;
         taskSubmit.textContent = "Yeeting the pigeon...";
-
         beginBusyOperation();
-
-        let taskFinished = false;
-
+        let finished = false;
         try {
-            const response = await fetch(
-                cleanApiPath("/api/tasks"),
-                {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json"
-                    },
-                    body: JSON.stringify({
-                        task: taskTextVal,
-                        priority: Number(taskPriority.value)
-                    })
-                }
-            );
-
-            const data = await response.json();
-
-            if (!response.ok) {
-                throw new Error(
-                    data.detail || "Huss could not finish this bebod."
-                );
-            }
-
+            const response = await fetch(cleanApiPath("/api/tasks"), {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ task: taskText, priority: Number(taskPriority.value) })
+            });
+            if (!response.ok) throw await responseError(response, "Could not create task");
+            const task = await response.json();
             taskInput.value = "";
-            selectedTaskId = Number(data.id);
-
+            selectedTaskId = Number(task.id);
             await loadTaskList();
             await loadTaskDetail(selectedTaskId);
-
             setStatus(false, `TASK #${selectedTaskId} QUEUED`);
-
-            const completedTask =
-                await waitForTaskCompletion(selectedTaskId);
-
-            taskFinished = true;
-
-            setStatus(
-                true,
-                `TASK #${selectedTaskId} ${completedTask.status.toUpperCase()}`
-            );
-
+            const completed = await waitForTaskCompletion(selectedTaskId);
+            finished = true;
+            setStatus(completed.status === "completed", `TASK #${selectedTaskId} ${String(completed.status).toUpperCase()}`);
         } catch (err) {
             setStatus(false, "TASK ERROR");
-            taskDetail.textContent = err.message;
-            console.error("Huss bebod creation error:", err);
-
+            if (taskDetail) taskDetail.textContent = err.message;
+            console.error("Huss task creation error:", err);
         } finally {
-            finishBusyOperation(taskFinished);
+            finishBusyOperation(finished);
             taskSubmit.disabled = false;
             taskSubmit.textContent = "Queue Decrees";
         }
     });
 }
 
-if (refreshTasksButton) {
-    refreshTasksButton.addEventListener("click", loadTaskList);
-}
-
+if (refreshTasksButton) refreshTasksButton.addEventListener("click", loadTaskList);
 if (taskList) {
     loadTaskList();
     setInterval(loadTaskList, 4000);
 }
+
+async function checkConnection() {
+    try {
+        const response = await fetch(cleanApiPath("/api/health"));
+        if (!response.ok) throw new Error("API unavailable");
+    } catch (err) {
+        console.warn("Huss health check failed:", err);
+    }
+}
+checkConnection();
+setInterval(checkConnection, 15000);
