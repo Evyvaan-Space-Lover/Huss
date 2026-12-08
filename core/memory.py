@@ -28,6 +28,7 @@ class Memory:
     def __init__(self):
         DATA_DIR.mkdir(parents=True, exist_ok=True)
 
+        # SQLite keeps memory in one small file; delightfully low-maintenance.
         with sqlite3.connect(DB_PATH) as db:
             db.execute("""
                 CREATE TABLE IF NOT EXISTS memories (
@@ -93,7 +94,7 @@ class Memory:
                     memory_tokens = tokenize(memory["content"])
                     overlap = len(query_tokens & memory_tokens)
 
-                    # Prefer relevant memories; use recency as a tie-breaker.
+                    # When relevance ties, newer memories get the tiny crown.
                     return (
                         overlap,
                         memory["id"],

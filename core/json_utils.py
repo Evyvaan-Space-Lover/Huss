@@ -3,11 +3,11 @@ import re
 
 
 def repair_json_string_newlines(raw):
-  
     output = []
     in_string = False
     escaped = False
 
+    # JSON strings can't contain raw line breaks; teach them manners first.
     for char in raw:
         if in_string:
             if escaped:
@@ -57,12 +57,12 @@ def parse_json_payload(content, expected_type=dict):
         r"^\s*```(?:json)?\s*|\s*```\s*$",
         "",
         raw,
-        flags=re.IGNORECASE
+        flags=re.IGNORECASE,
     ).strip()
 
     decoder = json.JSONDecoder()
 
-    # Attempt normal and repaired JSON, including nested JSON strings.
+    # Try clean JSON first, then the repaired version; no need to panic yet.
     for candidate in (raw, repair_json_string_newlines(raw)):
         current = candidate
 
