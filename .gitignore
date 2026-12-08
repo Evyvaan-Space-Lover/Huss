@@ -226,21 +226,3 @@ __marimo__/
 .env
 __pycache__/
 *.pyc
-
-
-
-# Desktop application builds
-/dist/
-/build/
-*.spec
-
-# Local user data
-/data/
-
-
-
-*.db
-*.db-shm
-*.db-wal
-.env.*
-!.env.example

@@ -1,3 +1,4 @@
+
 import json
 import re
 from pathlib import Path
@@ -35,7 +36,12 @@ async def lifespan(app):
 
 
 app = FastAPI(title="Huss", lifespan=lifespan)
-app.mount("/static", StaticFiles(directory=str(WEB_DIR)), name="static")
+
+app.mount(
+    "/static",
+    StaticFiles(directory=str(WEB_DIR)),
+    name="static"
+)
 
 
 class ChatMessage(BaseModel):
@@ -66,7 +72,7 @@ TASK_VERBS = (
     "examine", "document", "design", "develop",
     "translate", "convert", "run", "execute",
     "perform", "complete", "carry out", "investigate",
-    "verify", "evaluate"
+    "verify", "evaluate", "summarise", "summarize"
 )
 
 VERB_PATTERN = "|".join(
@@ -85,8 +91,24 @@ TASK_PATTERNS = [
 
 def normalize_task_prefix(message):
     text = (message or "").strip()
-    text = re.sub(r"^\s{0,3}#{1,6}\s*", "", text, count=1)
-    text = re.sub(r"^\s*#?\d+\s*(?:[-—:.)]\s*)", "", text, count=1)
+
+    # Remove a Markdown heading marker.
+    text = re.sub(
+        r"^\s{0,3}#{1,6}\s*",
+        "",
+        text,
+        count=1
+    )
+
+    # Remove issue/task numbering such as "#28 —".
+    text = re.sub(
+        r"^\s*#?\d+\s*(?:[-—:.)]\s*)",
+        "",
+        text,
+        count=1
+    )
+
+    # Remove common wrappers without changing the task body.
     text = re.sub(
         r"^\s*(?:huss[,!:]?\s*)",
         "",
@@ -94,6 +116,7 @@ def normalize_task_prefix(message):
         count=1,
         flags=re.IGNORECASE
     )
+
     return text.strip()
 
 
@@ -103,10 +126,11 @@ def detect_task_intent(message):
     if not text:
         return False
 
-    return any(
-        re.search(pattern, text, re.IGNORECASE)
-        for pattern in TASK_PATTERNS
-    )
+    for pattern in TASK_PATTERNS:
+        if re.search(pattern, text, re.IGNORECASE):
+            return True
+
+    return False
 
 
 def queued_response(task_id):
@@ -117,7 +141,10 @@ def queued_response(task_id):
 
     yield (
         "data: "
-        + json.dumps({"token": message}, ensure_ascii=False)
+        + json.dumps(
+            {"token": message},
+            ensure_ascii=False
+        )
         + "\n\n"
     )
 
@@ -153,9 +180,14 @@ def create_plan(request: PlanRequest):
 @app.post("/api/tasks")
 def create_task(request: TaskRequest):
     try:
-        task = tasks.create(request.task, request.priority)
+        task = tasks.create(
+            request.task,
+            request.priority
+        )
+
         worker.wake()
         return task
+
     except Exception as error:
         print("Task creation error:", repr(error))
         raise HTTPException(
@@ -197,7 +229,10 @@ def retry_task(task_id: int):
         return task
 
     except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error))
+        raise HTTPException(
+            status_code=409,
+            detail=str(error)
+        )
 
     except HTTPException:
         raise
@@ -250,14 +285,19 @@ def chat(
 
     if detect_task_intent(latest_user_message):
         try:
-            task = tasks.create(latest_user_message, priority=50)
+            task = tasks.create(
+                latest_user_message,
+                priority=50
+            )
+
             worker.wake()
 
-            task_id = task["id"]
-            print(f"Huss detected a task and queued task #{task_id}")
+            print(
+                f"Huss detected a task and queued task #{task['id']}"
+            )
 
             return StreamingResponse(
-                queued_response(task_id),
+                queued_response(task["id"]),
                 media_type="text/event-stream",
                 headers={
                     "Cache-Control": "no-cache",
@@ -281,7 +321,9 @@ def chat(
         try:
             for token in ai.stream(
                 messages,
-                task_context=tasks.recall_for_chat(latest_user_message)
+                task_context=tasks.recall_for_chat(
+                    latest_user_message
+                )
             ):
                 reply_parts.append(token)
 

@@ -1,69 +1,114 @@
 import json
 import re
 
+
 def repair_json_string_newlines(raw):
-    # fixes raw string newlines so json.loads doesn't throw a fit
-    output, in_str, esc = [], False, False
-    for c in raw:
-        if in_str:
-            if esc:
-                output.append(c)
-                esc = False
+  
+    output = []
+    in_string = False
+    escaped = False
+
+    for char in raw:
+        if in_string:
+            if escaped:
+                output.append(char)
+                escaped = False
                 continue
-            if c == "\\":
-                output.append(c)
-                esc = True
+
+            if char == "\\":
+                output.append(char)
+                escaped = True
                 continue
-            if c == '"':
-                output.append(c)
-                in_str = False
+
+            if char == '"':
+                output.append(char)
+                in_string = False
                 continue
-            if c == "\n": output.append("\\n"); continue
-            if c == "\r": output.append("\\r"); continue
-            if c == "\t": output.append("\\t"); continue
-            output.append(c)
+
+            if char == "\n":
+                output.append("\\n")
+                continue
+
+            if char == "\r":
+                output.append("\\r")
+                continue
+
+            if char == "\t":
+                output.append("\\t")
+                continue
+
+            output.append(char)
+
         else:
-            output.append(c)
-            if c == '"': in_str = True
+            output.append(char)
+            if char == '"':
+                in_string = True
+
     return "".join(output)
+
 
 def parse_json_payload(content, expected_type=dict):
     if not isinstance(content, str) or not content.strip():
         raise ValueError("Empty model response.")
 
-    raw = re.sub(r"^\s*```(?:json)?\s*|\s*```\s*$", "", content.strip(), flags=re.IGNORECASE).strip()
+    raw = content.strip()
+
+    raw = re.sub(
+        r"^\s*```(?:json)?\s*|\s*```\s*$",
+        "",
+        raw,
+        flags=re.IGNORECASE
+    ).strip()
+
     decoder = json.JSONDecoder()
 
-    # try raw and newline-fixed versions
+    # Attempt normal and repaired JSON, including nested JSON strings.
     for candidate in (raw, repair_json_string_newlines(raw)):
-        cur = candidate
+        current = candidate
+
         for _ in range(4):
             try:
-                decoded = json.loads(cur)
+                decoded = json.loads(current)
             except json.JSONDecodeError:
                 break
-            if isinstance(decoded, expected_type): return decoded
+
+            if isinstance(decoded, expected_type):
+                return decoded
+
             if isinstance(decoded, str):
-                cur = decoded.strip()
+                current = decoded.strip()
                 continue
+
             break
 
+        # Extract an object/list from surrounding text.
         opener = "{" if expected_type is dict else "["
-        for i, char in enumerate(candidate):
-            if char != opener: continue
-            frag = candidate[i:]
-            for attempt in (frag, repair_json_string_newlines(frag)):
+
+        for index, char in enumerate(candidate):
+            if char != opener:
+                continue
+
+            fragment = candidate[index:]
+
+            for attempt in (fragment, repair_json_string_newlines(fragment)):
                 try:
                     decoded, _ = decoder.raw_decode(attempt)
                 except json.JSONDecodeError:
                     continue
-                if isinstance(decoded, expected_type): return decoded
+
+                if isinstance(decoded, expected_type):
+                    return decoded
+
                 if isinstance(decoded, str):
                     try:
-                        nested = json.loads(repair_json_string_newlines(decoded))
+                        nested = json.loads(
+                            repair_json_string_newlines(decoded)
+                        )
                     except json.JSONDecodeError:
                         continue
-                    if isinstance(nested, expected_type): return nested
 
-    exp_name = "object" if expected_type is dict else "array"
-    raise ValueError(f"Model response did not contain valid JSON {exp_name}.")
+                    if isinstance(nested, expected_type):
+                        return nested
+
+    expected = "object" if expected_type is dict else "array"
+    raise ValueError(f"Model response did not contain valid JSON {expected}.")
