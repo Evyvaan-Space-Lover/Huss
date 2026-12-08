@@ -3,9 +3,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import RLock
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-DB_PATH = BASE_DIR / "data" / "huss.db"
-
+DB_PATH = Path(__file__).resolve().parent.parent / "data" / "huss.db"
 _lock = RLock()
 
 
@@ -27,62 +25,41 @@ def _initialize():
                 reason TEXT
             )
         """)
-        db.execute("""
-            INSERT OR IGNORE INTO quota_state
-            (id, blocked_until, reason)
-            VALUES (1, NULL, NULL)
-        """)
+        db.execute("INSERT OR IGNORE INTO quota_state (id, blocked_until, reason) VALUES (1, NULL, NULL)")
+
+        row = db.execute("SELECT reason FROM quota_state WHERE id = 1").fetchone()
+        reason = (row[0] or "").lower() if row else ""
+
+        if "402" in reason or "insufficient credits" in reason:
+            db.execute("UPDATE quota_state SET blocked_until = NULL, reason = NULL WHERE id = 1")
 
 
 def _read():
     _initialize()
     with _connect() as db:
-        return db.execute(
-            "SELECT blocked_until, reason FROM quota_state WHERE id = 1"
-        ).fetchone()
+        return db.execute("SELECT blocked_until, reason FROM quota_state WHERE id = 1").fetchone()
 
 
 def is_quota_error(error):
-    if getattr(error, "status_code", None) == 402:
-        return True
-
-    response = getattr(error, "response", None)
-
-    if getattr(response, "status_code", None) == 402:
-        return True
-
-    return "error code: 402" in str(error).lower()
+    code = getattr(error, "status_code", None)
+    if code is None:
+        code = getattr(getattr(error, "response", None), "status_code", None)
+    return code == 429 or "error code: 429" in str(error).lower()
 
 
 def mark_quota_exhausted(error=None):
-    now = datetime.now(timezone.utc)
-    tomorrow = now.date() + timedelta(days=1)
+    tomorrow = datetime.now(timezone.utc).date() + timedelta(days=1)
+    reset = datetime.combine(tomorrow, datetime.min.time(), tzinfo=timezone.utc)
 
-    reset = datetime.combine(
-        tomorrow,
-        datetime.min.time(),
-        tzinfo=timezone.utc
-    )
+    with _lock, _connect() as db:
+        db.execute("UPDATE quota_state SET blocked_until = ?, reason = ? WHERE id = 1", (reset.isoformat(), str(error or "Provider rate limit")[:500]))
 
-    with _lock:
-        _initialize()
-        with _connect() as db:
-            db.execute("""
-                UPDATE quota_state
-                SET blocked_until = ?, reason = ?
-                WHERE id = 1
-            """, (
-                reset.isoformat(),
-                str(error or "Provider returned HTTP 402")[:500]
-            ))
-
-    print("Huss AI quota exhausted until:", reset.isoformat())
+    print("Huss AI rate limit cooldown until:", reset.isoformat())
 
 
 def quota_blocked():
     with _lock:
         row = _read()
-
         if not row or not row[0]:
             return False
 
@@ -93,12 +70,8 @@ def quota_blocked():
 
         if datetime.now(timezone.utc) >= reset:
             with _connect() as db:
-                db.execute("""
-                    UPDATE quota_state
-                    SET blocked_until = NULL, reason = NULL
-                    WHERE id = 1
-                """)
-            print("Huss AI quota cooldown ended.")
+                db.execute("UPDATE quota_state SET blocked_until = NULL, reason = NULL WHERE id = 1")
+            print("Huss AI rate limit cooldown ended.")
             return False
 
         return True
@@ -107,18 +80,10 @@ def quota_blocked():
 def ensure_ai_available():
     if quota_blocked():
         row = _read()
-        raise QuotaExhausted(
-            "AI quota exhausted. Requests resume after "
-            f"{row[0]} UTC."
-        )
+        raise QuotaExhausted(f"AI requests are paused until {row[0]} UTC.")
 
 
 def quota_status():
     blocked = quota_blocked()
     row = _read()
-
-    return {
-        "blocked": blocked,
-        "blocked_until": row[0] if blocked else None,
-        "reason": row[1] if blocked else None
-    }
+    return {"blocked": blocked, "blocked_until": row[0] if blocked else None, "reason": row[1] if blocked else None}
