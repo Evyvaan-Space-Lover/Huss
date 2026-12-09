@@ -4,15 +4,15 @@ from dotenv import load_dotenv
 
 PROJECT_DIR = Path(__file__).resolve().parent
 APP_DATA_DIR = Path(os.getenv("APPDATA", Path.home())) / "Huss"
-DATA_DIR = APP_DATA_DIR / "data"
-WORKSPACE_DIR = Path(os.getenv("HUSS_WORKSPACE", APP_DATA_DIR / "workspace")).expanduser().resolve()
 
 APP_DATA_DIR.mkdir(parents=True, exist_ok=True)
-DATA_DIR.mkdir(parents=True, exist_ok=True)
-WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
-
 load_dotenv(APP_DATA_DIR / ".env")
 load_dotenv(PROJECT_DIR / ".env", override=False)
+
+DATA_DIR = APP_DATA_DIR / "data"
+WORKSPACE_DIR = Path(os.getenv("HUSS_WORKSPACE", APP_DATA_DIR / "workspace")).expanduser().resolve()
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+WORKSPACE_DIR.mkdir(parents=True, exist_ok=True)
 
 API_KEY = os.getenv("HACKCLUB_API_KEY")
 BASE_URL = os.getenv("HACKCLUB_BASE_URL", "https://ai.hackclub.com/proxy/v1")
