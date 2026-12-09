@@ -33,6 +33,8 @@ TOOL_LIMITS = {
     "replace_in_file": 20,
     "create_directory": 20,
     "browser_read": 20,
+    "image_search": 12,
+    "download_image": 20,
 }
 
 
@@ -214,6 +216,13 @@ OPERATING RULES:
 - Verify important file changes by reading the resulting file.
 - Browser rendering is optional; use open_webpage as a fallback.
 - Never claim a file was changed unless the tool confirms success.
+- For image collection tasks, search first, inspect results, then download suitable images.
+- Keep downloaded files inside the workspace.
+- Never pretend an image was downloaded unless the tool confirms it.
+- For image requests, use image_search and inspect its results.
+- Download selected images with download_image into the project workspace.
+- Never claim an image was downloaded unless the tool confirms success.
+- Do not overwrite existing files when downloading images.
 """
 
         checkpoint = task.get("checkpoint")

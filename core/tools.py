@@ -144,7 +144,7 @@ class ToolRegistry:
         self.tools = {}
         self.document_cache = {}
         self.cache_lock = threading.Lock()
-
+  
         self.register(
             "list_files", "workspace",
             "List project files. Argument: path (optional).",
@@ -223,6 +223,13 @@ class ToolRegistry:
             self.browser_read
         )
 
+
+
+        from core.media_tools import register_media_tools
+        register_media_tools(self) #interesting
+
+
+      
     def register(self, name, category, description, function):
         if not name.isidentifier() or not callable(function):
             raise ValueError("Invalid tool registration.")
@@ -996,6 +1003,9 @@ class ToolRegistry:
                 f"Browser rendering failed: {str(error)[:500]}"
             )
 
+
+
+      
     def execute(self, name, arguments):
         tool = self.tools.get(name)
 

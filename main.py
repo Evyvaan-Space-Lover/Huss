@@ -62,75 +62,26 @@ class TaskRequest(BaseModel):
     priority: int = Field(default=50, ge=1, le=100)
 
 
-TASK_VERBS = (
-    "inspect", "list", "summarize", "summarise",
-    "analyze", "analyse", "review", "audit", "check",
-    "fix", "debug", "create", "build", "implement",
-    "write", "generate", "research", "find", "compare",
-    "calculate", "organize", "organise", "update",
-    "modify", "refactor", "test", "scan", "search",
-    "examine", "document", "design", "develop",
-    "translate", "convert", "run", "execute",
-    "perform", "complete", "carry out", "investigate",
-    "verify", "evaluate", "summarise", "summarize"
-)
-
-VERB_PATTERN = "|".join(
-    re.escape(verb)
-    for verb in sorted(TASK_VERBS, key=len, reverse=True)
-)
+TASK_VERBS = r"inspect|list|summarize|summarise|analyze|analyse|review|audit|check|fix|debug|create|build|implement|write|generate|research|find|compare|calculate|organize|organise|update|modify|refactor|test|scan|search|examine|document|design|develop|translate|convert|run|execute|perform|complete|investigate|verify|evaluate|download|install|deploy|sort|move|copy|rename|delete"
 
 TASK_PATTERNS = [
-    rf"^(?:please\s+)?(?:{VERB_PATTERN})\b",
-    rf"^(?:can you|could you|would you)\s+(?:please\s+)?(?:{VERB_PATTERN})\b",
-    rf"^(?:i need you to|i want you to)\s+(?:{VERB_PATTERN})\b",
-    rf"^i(?:'d| would) like you to\s+(?:{VERB_PATTERN})\b",
-    rf"^(?:task|directive|execute)\s*:\s*(?:{VERB_PATTERN})\b"
+    rf"^(?:{TASK_VERBS})\b",
+    rf"^(?:please\s+)?(?:can|could|would|will)\s+you\s+(?:please\s+)?(?:{TASK_VERBS})\b",
+    rf"^(?:i need you to|i want you to|i'd like you to|i would like you to)\s+(?:{TASK_VERBS})\b",
+    r"^(?:make me|find me|get me|download me|set up|take care of|handle|go ahead and)\b",
+    r"^(?:i want|i need)\s+(?:a|an|the|my)\s+.+\b",
+    r"^(?:task|directive|execute)\s*:"
 ]
 
-
 def normalize_task_prefix(message):
-    text = (message or "").strip()
-
-    # Remove a Markdown heading marker.
-    text = re.sub(
-        r"^\s{0,3}#{1,6}\s*",
-        "",
-        text,
-        count=1
-    )
-
-    # Remove issue/task numbering such as "#28 —".
-    text = re.sub(
-        r"^\s*#?\d+\s*(?:[-—:.)]\s*)",
-        "",
-        text,
-        count=1
-    )
-
-    # Remove common wrappers without changing the task body.
-    text = re.sub(
-        r"^\s*(?:huss[,!:]?\s*)",
-        "",
-        text,
-        count=1,
-        flags=re.IGNORECASE
-    )
-
-    return text.strip()
-
+    text = re.sub(r"^\s{0,3}#{1,6}\s*", "", (message or "").strip(), count=1)
+    text = re.sub(r"^\s*#?\d+\s*[-—:.)]\s*", "", text, count=1)
+    return re.sub(r"^\s*huss[,!:]?\s*", "", text, count=1, flags=re.I).strip()
 
 def detect_task_intent(message):
     text = normalize_task_prefix(message)
-
-    if not text:
-        return False
-
-    for pattern in TASK_PATTERNS:
-        if re.search(pattern, text, re.IGNORECASE):
-            return True
-
-    return False
+    if not text or re.match(r"^(?:how|why|what|when|where|who|explain|tell me|teach me|what's|whats)\b", text, re.I): return False
+    return any(re.search(pattern, text, re.I) for pattern in TASK_PATTERNS)
 
 
 def queued_response(task_id):
