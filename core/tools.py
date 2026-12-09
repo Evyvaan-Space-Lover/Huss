@@ -20,7 +20,19 @@ import tempfile
 import tempfile
 import tempfile
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+workspace = os.getenv("HUSS_WORKSPACE", "").strip()
+BASE_DIR = Path(workspace).expanduser() if workspace else PROJECT_DIR
+if not BASE_DIR.is_absolute(): BASE_DIR = PROJECT_DIR / BASE_DIR
+BASE_DIR = BASE_DIR.resolve()
+if BASE_DIR == Path(BASE_DIR.anchor): raise ValueError("HUSS_WORKSPACE cannot be a filesystem root bruh.")
+BASE_DIR.mkdir(parents=True, exist_ok=True)
+
+
+
+
+
+
 
 BLOCKED_PARTS = { ".git", "__pycache__", ".env", "data", ".venv", "venv", "node_modules"}
 

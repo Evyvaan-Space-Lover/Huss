@@ -1,0 +1,31 @@
+name: Build Huss for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install -r requirements-desktop.txt
+      - name: Build Huss
+        run: pyinstaller huss.spec --clean
+      - name: Build setup
+        run: pyinstaller --onefile --windowed --name Huss-Setup ducky_needs_to_setup_uwu.py
+      - name: Package
+        run: |
+          mkdir release
+          copy dist\Huss.exe release\
+          copy dist\Huss-Setup.exe release\
+          Compress-Archive -Path release\* -DestinationPath Huss-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Huss-Windows
+          path: Huss-Windows.zip

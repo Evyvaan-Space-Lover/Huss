@@ -3,7 +3,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from threading import RLock
 
-DB_PATH = Path(__file__).resolve().parent.parent / "data" / "huss.db"
+from config import DATA_DIR
+DB_PATH = DATA_DIR / "huss.db"
+
+
 _lock = RLock()
 
 

@@ -3,8 +3,8 @@ import re
 import sqlite3
 from pathlib import Path
 
-BASE_DIR = Path(__file__).resolve().parent.parent
-DB_PATH = BASE_DIR / "data" / "huss.db"
+from config import DATA_DIR
+DB_PATH = DATA_DIR / "huss.db"
 
 
 class TaskManager:
