@@ -117,22 +117,23 @@ flowchart TD
 ### files and file stuff:
 
 File / folder| stuff
-"main.py"| Creates the FastAPI application and connects the backend components.
-"config.py"| Handles application configuration and data locations.
-"desk_the_top.py"| Desktop entry point. Starts the local server and opens the desktop interface.
-"ducky_needs_to_setup_uwu.py"| Setup helper for the Windows build.
-"core/ai.py"| Handles communication with the configured AI provider.
-"core/agent.py"| Connects the agent's reasoning and tool-use flow.
-"core/planner.py"| Handles task planning.
-"core/worker.py"| Runs task execution.
-"core/tasks.py"| Manages task state, progress, and checkpoints.
-"core/tools.py"| Contains the tools available to Huss.
-"core/memory.py"| Handles persistent memory storage.
-"core/memory_manager.py"| Manages memory-related operations.
-"core/router.py"| Handles model routing.
-"core/quota.py"| Handles usage limits.
-"web/"| Contains the frontend.
-"huss.spec"| PyInstaller build configuration.
+--- | ---
+"[main.py](main.py)"| Creates the FastAPI application and connects the backend components.
+"[config.py](config.py)"| Handles application configuration and data locations.
+"[desk_the_top.py](desk_the_top.py)"| Desktop entry point. Starts the local server and opens the desktop interface.
+"[ducky_needs_to_setup_uwu.py](ducky_needs_to_setup_uwu.py)"| Setup helper for the Windows build.
+"[core/ai.py](core/ai.py)"| Handles communication with the configured AI provider.
+"[core/agent.py](core/agent.py)"| Connects the agent's reasoning and tool-use flow.
+"[core/planner.py](core/agent.py)"| Handles task planning.
+"[core/worker.py](core/worker.py)"| Runs task execution.
+"[core/tasks.py](core/tasks.py)"| Manages task state, progress, and checkpoints.
+"[core/tools.py](core/tools.py)"| Contains the tools available to Huss.
+"[core/memory.py](core/tools.py)"| Handles persistent memory storage.
+"[core/memory_manager.py](core/memory_manager.py)"| Manages memory-related operations.
+"[core/router.py](core/router.py)"| Handles model routing.
+"[core/quota.py](core/quota.py)"| Handles usage limits.
+"[web/](web/)"| Contains the frontend.
+"[huss.spec](huss.spec)"| PyInstaller build configuration.
 
 The application uses SQLite for local data storage. Its database and other application data are kept in the configured data directory.
 
@@ -238,7 +239,6 @@ I **cooked** with the design if I'm being honest.
 ![Screenshot of the app](doc/Screenshot_20261210-194615.Chrome.png)
 ![Screenshot of the app](doc/Screenshot_20261210-194639.Chrome.png)
 ![Screenshot of the app](doc/Screenshot_20261210-194731.Chrome.png)
-
 
 ---
 
