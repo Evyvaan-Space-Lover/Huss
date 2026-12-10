@@ -65,6 +65,7 @@ The architecture is split into smaller modules so that the task system, AI provi
 
 ## Project structure (yay mermaid)
 
+```mermaid
 flowchart TD
     subgraph UI ["Frontend & Entry"]
         Web["web/ (HTML, JS, CSS)"]
@@ -109,6 +110,8 @@ flowchart TD
 
     Reqs --> Spec
     GHA --> Spec
+```
+
 
 
 ### files and file stuff:
