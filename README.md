@@ -1,6 +1,6 @@
 # Huss
 
-Did you ever see Jarvis or Friday and wondered, *Wowie! I wish I had a companion like thag which could do random stuff but instead of it being like Jarvis or Friday, the companion is actual a goth nerd girl with a cool as hell web interface : /*
+Did you ever see Jarvis or Friday and wondered, "*Wowie! I wish I had a companion like thag which could do random stuff but instead of it being like Jarvis or Friday, the companion is actual a goth nerd girl with a cool as hell web interface : /*"
  well... **DON'T I HAVE THE PERFECT THING FOR YOU!!!!!**
 
 Huss is a Python-based AI agent with a local web interface (a true web interface was something I was too tired to figure out), a task execution system, persistent memory, and a collection of tools for working with files and the web. It uses the Hack Club AI API.
